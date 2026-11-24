@@ -2,7 +2,7 @@
 // Packs the site content for a new server into one file:
 //   npm run export-content            -> data/content-<date>.tar.gz
 // It holds a clean copy of the database (pages, menu, header/footer, forms, media list) plus
-// public/wp-content and public/_opt. Left out on purpose: user accounts, sign-in sessions and log,
+// public/wp-content, public/_opt and data/opt-manifest.json (which picture has which fast copy). Left out on purpose: user accounts, sign-in sessions and log,
 // form messages, page history, drafts, the email (SMTP) settings and every form's recipients,
 // so the new owner starts with no one else's accounts or addresses.
 // data/ is on the server's disk also under Docker. Restore on the new server, from the project folder:
@@ -14,6 +14,14 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { ROOT, db } from '../src/db.js';
+
+/** Folders and files packed next to the database (paths relative to the project folder). */
+export function contentPaths(root = ROOT) {
+  const paths = ['public/wp-content', 'public/_opt'];
+  // Without this list the new server would serve the large originals instead of the fast WebP copies.
+  if (fs.existsSync(path.join(root, 'data', 'opt-manifest.json'))) paths.push('data/opt-manifest.json');
+  return paths;
+}
 
 export function cleanCopy(file) {
   const c = new DatabaseSync(file);
@@ -49,7 +57,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const out = path.join(ROOT, 'data', `content-${new Date().toISOString().slice(0, 10)}.tar.gz`);
     // tar ships with Linux, macOS and Windows 10+. The archive name is relative because GNU tar
     // (e.g. Git Bash) reads "D:\..." as a remote host.
-    execFileSync('tar', ['-czf', path.relative(ROOT, out).split(path.sep).join('/'), 'public/wp-content', 'public/_opt', '-C', stage, 'data/cms.sqlite'], { stdio: 'inherit', cwd: ROOT });
+    execFileSync('tar', ['-czf', path.relative(ROOT, out).split(path.sep).join('/'), ...contentPaths(), '-C', stage, 'data/cms.sqlite'], { stdio: 'inherit', cwd: ROOT });
     console.log(`Wrote ${out} (${pages} pages, ${(fs.statSync(out).size / 1048576).toFixed(0)} MB).`);
   } catch (err) {
     console.error(`Export failed: ${err.message}`);

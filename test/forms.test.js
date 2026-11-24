@@ -319,3 +319,12 @@ test('content export: the clean copy keeps pages and forms but no accounts, mess
   assert.ok(s.subject);
   c.close();
 });
+
+test('content export packs the optimised-picture list, so a new server serves the fast copies', async () => {
+  const { contentPaths } = await import('../scripts/export-content.js');
+  const root = fs.mkdtempSync(path.join(tmp, 'root-'));
+  assert.deepEqual(contentPaths(root), ['public/wp-content', 'public/_opt']);
+  fs.mkdirSync(path.join(root, 'data'));
+  fs.writeFileSync(path.join(root, 'data', 'opt-manifest.json'), '{}');
+  assert.deepEqual(contentPaths(root), ['public/wp-content', 'public/_opt', 'data/opt-manifest.json']);
+});
