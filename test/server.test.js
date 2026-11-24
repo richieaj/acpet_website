@@ -66,9 +66,17 @@ test('security headers on site and admin; SVGs cannot run scripts', async () => 
   const admin = await c('/admin');
   assert.match(admin.headers.get('content-security-policy'), /frame-ancestors 'self'/);
   assert.match(admin.headers.get('content-security-policy'), /script-src 'self' https:\/\/cdnjs\.cloudflare\.com/);
-  const svg = await c('/wp-content/themes/ACPET/images/btnDown.svg');
-  assert.equal(svg.status, 200);
-  assert.match(svg.headers.get('content-security-policy'), /sandbox/);
+  // Its own SVG, so the test also passes on a fresh clone without the site's content.
+  const { PUBLIC_DIR } = await import('../src/db.js');
+  const dir = fs.mkdtempSync(path.join(PUBLIC_DIR, 'svg-test-'));
+  fs.writeFileSync(path.join(dir, 'x.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  try {
+    const svg = await c(`/${path.basename(dir)}/x.svg`);
+    assert.equal(svg.status, 200);
+    assert.match(svg.headers.get('content-security-policy'), /sandbox/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
   const api = await c('/api/me');
   assert.equal(api.headers.get('cache-control'), 'no-store');
 });
