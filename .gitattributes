@@ -1,0 +1,5 @@
+# Files run on Linux servers must keep Unix line endings even when committed from Windows.
+*.sh text eol=lf
+Dockerfile text eol=lf
+deploy/* text eol=lf
+*.yml text eol=lf

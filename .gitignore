@@ -1,0 +1,9 @@
+node_modules/
+data/
+public/wp-content/
+public/wp-includes/
+.env
+.env.*
+!.env.example
+public/_opt/
+content-*.tar.gz

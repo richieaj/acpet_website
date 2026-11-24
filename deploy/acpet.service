@@ -1,0 +1,20 @@
+# Only for running WITHOUT Docker (see docs/ACPET-Deployment-Guide.docx, "Without Docker").
+# Assumes the project is in /srv/acpet, owned by the user "acpet", and Node 22.5+ at /usr/bin/node.
+#   sudo cp deploy/acpet.service /etc/systemd/system/ && sudo systemctl enable --now acpet
+[Unit]
+Description=ACPET website
+After=network.target
+
+[Service]
+User=acpet
+WorkingDirectory=/srv/acpet
+EnvironmentFile=/srv/acpet/.env
+ExecStart=/usr/bin/node src/server.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

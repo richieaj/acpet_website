@@ -1,0 +1,87 @@
+/* Injected into the page preview while editing. Makes JS-driven widgets visible without their scripts. */
+[data-aos] { opacity: 1 !important; transform: none !important; transition: none !important; }
+.owl-carousel { display: flex !important; flex-wrap: wrap; gap: 16px; }
+.owl-carousel > * { flex: 1 1 260px; max-width: 100%; }
+.sticky-top { position: relative !important; }
+iframe { pointer-events: none; }
+a, button, input, select, textarea, label { cursor: pointer !important; }
+
+[data-cms-hover] { outline: 2px dashed #2563eb !important; outline-offset: -2px; }
+[data-cms-sel] { outline: 3px solid #e11d48 !important; outline-offset: -3px; }
+[data-cms-ce] { outline: 3px solid #16a34a !important; outline-offset: 2px; cursor: text !important; }
+
+html.cms-reveal .modal { display: block !important; position: relative !important; opacity: 1 !important; z-index: auto !important; }
+html.cms-reveal .modal-dialog { transform: none !important; }
+html.cms-reveal .collapse:not(.show),
+html.cms-reveal .dropdown-menu,
+html.cms-reveal .tab-pane { display: block !important; opacity: 1 !important; position: static !important; }
+html.cms-reveal [hidden] { display: block !important; }
+
+/* Editor-only controls appended to <body> (never saved). */
+/* Colours mirror the design-system tokens (Developer guide) (the site page cannot see the admin's CSS variables). */
+#cms-addbar { display: none; position: absolute; scale: var(--cms-ui, 1); left: 50%; z-index: 2147483000; transform: translate(-50%, -50%); background: #1C1C1A; color: #fff; font: 500 13px/1 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; padding: 9px 16px; border-radius: 999px; box-shadow: 0 2px 6px rgba(28,28,26,.12), 0 8px 24px rgba(28,28,26,.18); cursor: pointer !important; white-space: nowrap; transition: background-color 150ms cubic-bezier(.2,.8,.2,1); }
+#cms-addbar:hover { background: #2A6FDB; }
+#cms-resize { display: none; position: absolute; z-index: 2147483000; width: 12px; background: #2563eb; border-radius: 4px; cursor: ew-resize !important; touch-action: none; }
+.cms-free > .cms-free-item { cursor: move !important; user-select: none; -webkit-user-drag: none; touch-action: none; }
+.cms-free > .cms-free-item[data-cms-ce] { cursor: text !important; user-select: text; }
+.cms-free { outline: 1px dashed rgba(37, 99, 235, .4); outline-offset: -1px; }
+#cms-grip { display: none; position: absolute; scale: var(--cms-ui, 1); transform-origin: 0 0; z-index: 2147483001; background: #1C1C1A; color: #fff; font: 500 12px/1 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; padding: 7px 10px; border-radius: 6px; box-shadow: 0 2px 6px rgba(28,28,26,.12), 0 8px 24px rgba(28,28,26,.18); cursor: grab !important; user-select: none; touch-action: none; white-space: nowrap; }
+#cms-grip:hover { background: #2A6FDB; }
+#cms-grip:active { cursor: grabbing !important; }
+/* Section drag (editor only): the grabbed section follows the pointer, the ones it passes slide aside. */
+[data-cms-drag] { translate: 0 var(--cms-dy, 0) !important; position: relative; z-index: 2147482000 !important; box-shadow: 0 12px 32px rgba(0,0,0,.3) !important; opacity: .92 !important; }
+[data-cms-shift] { transition: translate .15s ease !important; }
+[data-cms-shift="down"] { translate: 0 var(--cms-gap, 0) !important; }
+[data-cms-shift="up"] { translate: 0 calc(-1 * var(--cms-gap, 0px)) !important; }
+/* Item drag (editor only). */
+#cms-move { display: none; position: absolute; scale: var(--cms-ui, 1); transform-origin: 0 0; z-index: 2147483001; background: #e11d48; color: #fff; font: 600 12px/1 system-ui, sans-serif; padding: 6px 9px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.3); cursor: grab !important; user-select: none; touch-action: none; white-space: nowrap; }
+#cms-move:active { cursor: grabbing !important; }
+[data-cms-moving] { opacity: .55 !important; outline: 3px dashed #e11d48 !important; outline-offset: -3px; }
+
+/* Builder: empty columns and sections show a drop area; spacers are visible while editing. */
+html.cms-editing .row > :empty,
+html.cms-editing section:empty,
+html.cms-editing .container:empty { min-height: 96px; outline: 1px dashed #9DB4D8; outline-offset: -1px; background: rgba(42, 111, 219, .04); position: relative; }
+html.cms-editing .row > :empty::after,
+html.cms-editing section:empty::after,
+html.cms-editing .container:empty::after { content: "Drop widgets here"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 500 13px/1.2 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; color: #5A7BB0; pointer-events: none; }
+html.cms-editing .cms-spacer { outline: 1px dashed #D6D3CB; outline-offset: -1px; background: repeating-linear-gradient(45deg, transparent 0 6px, rgba(28, 28, 26, .03) 6px 12px); }
+#cms-dropline { display: none; position: absolute; z-index: 2147483002; background: #2A6FDB; border-radius: 2px; pointer-events: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .8); }
+#cms-dropbox { display: none; position: absolute; z-index: 2147483001; outline: 2px solid #2A6FDB; outline-offset: -2px; background: rgba(42, 111, 219, .06); pointer-events: none; }
+
+/* Resize handles on the selection (right edge, bottom edge, corner) and the size shown while dragging. */
+.cms-size-h { display: none; position: absolute; z-index: 2147483003; box-sizing: border-box; background: #fff; border: 2px solid #2A6FDB; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.3); scale: var(--cms-ui, 1); touch-action: none; user-select: none; }
+.cms-size-e { width: 8px; height: 30px; cursor: ew-resize !important; }
+.cms-size-s { width: 30px; height: 8px; cursor: ns-resize !important; }
+.cms-size-se { width: 12px; height: 12px; border-radius: 2px; cursor: nwse-resize !important; }
+.cms-size-h:hover { background: #2A6FDB; }
+#cms-size-tip { display: none; position: fixed; z-index: 2147483004; pointer-events: none; padding: 5px 8px; font: 500 12px/1 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; color: #fff; background: #1C1C1A; border-radius: 6px; scale: var(--cms-ui, 1); transform-origin: 0 0; white-space: nowrap; }
+
+/* Popups show inline while editing, so they can be filled like a section; visitors see them only when opened. */
+html.cms-editing .modal.cms-popup { display: block !important; position: relative !important; inset: auto !important; opacity: 1 !important; z-index: auto !important; overflow: visible !important; height: auto !important; padding: 36px 0 24px !important; background: rgba(124, 58, 237, .06); outline: 2px dashed #7c3aed; outline-offset: -2px; }
+html.cms-editing .modal.cms-popup > .modal-dialog { transform: none !important; margin: 0 auto !important; pointer-events: auto; }
+html.cms-editing .modal.cms-popup::before { content: "Popup: " attr(data-popup-name) " (hidden until opened)"; position: absolute; top: 8px; left: 12px; font: 600 12px/1 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; color: #6d28d9; }
+
+/* Reframe mode: the picture can be dragged inside its frame. */
+[data-cms-repos] { cursor: move !important; outline: 3px solid #2A6FDB !important; outline-offset: -3px; }
+
+/* Interactive widgets while editing: every slide, tab and accordion panel shows, so all can be edited. */
+html.cms-editing .cms-slider .carousel-inner { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+html.cms-editing .cms-slider .carousel-item { display: block !important; float: none !important; margin: 0 !important; transform: none !important; transition: none !important; outline: 1px dashed #9DB4D8; }
+html.cms-editing .cms-slider .carousel-control-prev, html.cms-editing .cms-slider .carousel-control-next, html.cms-editing .cms-slider .carousel-indicators { display: none !important; }
+html.cms-editing [data-cms-widget="tabs"] .tab-pane { display: block !important; opacity: 1 !important; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #9DB4D8; }
+html.cms-editing [data-cms-widget="accordion"] .accordion-collapse { display: block !important; height: auto !important; }
+html.cms-editing .cms-logos-track { animation: none !important; flex-wrap: wrap; width: auto; }
+html.cms-editing .cms-logos-track img[aria-hidden] { display: none !important; }
+
+/* Flip box: both sides side by side and unturned while editing, so the back can be edited too. */
+html.cms-editing .cms-flip-inner { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; transform: none !important; transition: none !important; }
+html.cms-editing .cms-flip-front, html.cms-editing .cms-flip-back { position: relative !important; inset: auto !important; transform: none !important; min-height: 240px; }
+
+/* A placed form: shown as visitors see it, but clicks select the whole widget (its fields are edited on the Forms page). */
+[data-cms-form] * { pointer-events: none; }
+[data-cms-form] { min-height: 40px; }
+.cms-form-missing { padding: 16px; border: 2px dashed #c4122f; color: #c4122f; text-align: center; }
+/* Dropping a column on another column: the two swap places. */
+#cms-dropbox[data-swap] { outline-style: dashed; background: rgba(42, 111, 219, .1); }
+#cms-dropbox[data-swap]::after { content: "⇄ Swap places"; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 6px 12px; font: 600 13px/1.2 system-ui, sans-serif; color: #fff; background: #2A6FDB; border-radius: 6px; white-space: nowrap; }

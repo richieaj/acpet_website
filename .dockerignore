@@ -1,0 +1,13 @@
+.git
+.github
+.superpowers
+node_modules
+data
+public/wp-content
+public/_opt
+content-*.tar.gz
+.env
+.env.*
+docs
+test
+SECURITY-REVIEW-*

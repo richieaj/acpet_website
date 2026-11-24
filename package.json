@@ -1,0 +1,32 @@
+{
+  "name": "acpet-cms",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Rebuild of acpet.ashoka.edu.in with an editable admin panel",
+  "scripts": {
+    "start": "node src/server.js",
+    "import": "node scripts/import.js && node scripts/optimize.js",
+    "optimize": "node scripts/optimize.js",
+    "test": "node --test",
+    "secrets": "node scripts/secrets.js",
+    "cdn:sync": "node scripts/cdn-sync.js",
+    "backup": "node scripts/backup.js",
+    "export-content": "node scripts/export-content.js",
+    "check-media": "node scripts/check-media.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1161.0",
+    "bcryptjs": "^2.4.3",
+    "cheerio": "^1.0.0",
+    "compression": "^1.8.2",
+    "express": "^4.21.2",
+    "express-session": "^1.18.1",
+    "multer": "^2.0.2",
+    "nodemailer": "^10.6.1",
+    "sharp": "^0.35.5"
+  }
+}

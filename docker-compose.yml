@@ -1,0 +1,40 @@
+# The website behind Caddy, which gets and renews the HTTPS certificate by itself.
+# Works on any Linux server with Docker: AWS EC2, Google Compute Engine, or any other VM.
+#   docker compose up -d --build
+# Settings come from .env in this folder (see .env.example); SITE_DOMAIN must point at this server.
+# Content stays in ./data and ./public/{wp-content,_opt} on the server's disk across updates.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      TRUST_PROXY: "1"          # Caddy is the only thing in front
+      DB_PATH: /app/data/cms.sqlite
+    volumes:
+      - ./data:/app/data
+      - ./public/wp-content:/app/public/wp-content
+      - ./public/_opt:/app/public/_opt
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN in .env, e.g. acpet.ashoka.edu.in}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

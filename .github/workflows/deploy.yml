@@ -1,0 +1,61 @@
+# Deploys to the server over SSH: tests first, then deploy/update.sh on the server.
+# Works the same for AWS EC2 and Google Compute Engine. Setup: docs/ACPET-Deployment-Guide.docx, "Automatic deploys".
+#   Secrets:   SSH_HOST, SSH_USER, SSH_KEY (private key), SSH_KNOWN_HOSTS (from ssh-keyscan)
+#   Variables: DEPLOY_PATH (project folder on the server, e.g. /srv/acpet)
+#              DEPLOY_ON_PUSH = true to deploy on every push to main (otherwise only by hand)
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag or commit to deploy (empty = latest main). Use an older one to roll back.
+        required: false
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.event_name == 'workflow_dispatch' || vars.DEPLOY_ON_PUSH == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Connect and update
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          REF: ${{ inputs.ref }}
+        run: |
+          for v in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS DEPLOY_PATH; do
+            [ -n "${!v}" ] || { echo "::error::$v is not set (see the Deployment guide in docs/, Automatic deploys)"; exit 1; }
+          done
+          case "$REF" in *[!A-Za-z0-9._/-]*) echo "::error::Invalid ref"; exit 1;; esac
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes "$SSH_USER@$SSH_HOST" \
+            "cd '$DEPLOY_PATH' && bash deploy/update.sh $REF"

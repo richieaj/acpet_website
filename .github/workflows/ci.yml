@@ -1,0 +1,32 @@
+# Runs the tests on every push and pull request, and checks the Docker image still builds.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t acpet-cms:ci .
+      - name: Start the image and check it answers
+        run: |
+          docker run -d --name acpet -e SESSION_SECRET="$(openssl rand -hex 32)" -e SETUP_TOKEN=ci -e COOKIE_SECURE=0 -p 3000:3000 acpet-cms:ci
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/api/me && exit 0; sleep 2; done
+          docker logs acpet; exit 1
