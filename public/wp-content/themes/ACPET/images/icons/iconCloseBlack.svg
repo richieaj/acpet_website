@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="none">
+  <line y1="-1.25" x2="17.9431" y2="-1.25" transform="matrix(0.673849 0.738869 -0.844819 0.535052 3 4)" stroke="black" stroke-width="2.5"></line>
+  <line y1="-1.25" x2="17.9431" y2="-1.25" transform="matrix(-0.673849 0.738869 0.844819 0.535052 17 4)" stroke="black" stroke-width="2.5"></line>
+</svg>

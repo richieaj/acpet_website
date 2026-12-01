@@ -16,6 +16,7 @@ services:
       - ./data:/app/data
       - ./public/wp-content:/app/public/wp-content
       - ./public/_opt:/app/public/_opt
+      - ./seed:/app/seed:ro       # starter content, used on the first start only (src/seed.js)
     expose:
       - "3000"
 

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { applySeed } from './seed.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -11,7 +12,12 @@ export const UPLOADS_DIR = path.join(PUBLIC_DIR, 'wp-content', 'uploads');
 const DATA_DIR = path.join(ROOT, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-export const db = new DatabaseSync(process.env.DB_PATH || path.join(DATA_DIR, 'cms.sqlite'));
+const DB_FILE = process.env.DB_PATH || path.join(DATA_DIR, 'cms.sqlite');
+// A fresh copy of the code starts with the site's content (seed/, see src/seed.js); existing content is never replaced.
+const seeded = applySeed({ root: ROOT, dbPath: DB_FILE, dataDir: DATA_DIR });
+if (seeded.length) console.log(`Starter content put in place: ${seeded.join(', ')}`);
+
+export const db = new DatabaseSync(DB_FILE);
 
 db.exec(`
   PRAGMA journal_mode = WAL;
@@ -161,7 +167,16 @@ export function getSettings() {
 // copied database cannot be used to forge logins. Development falls back to a key in the database.
 export function getSessionSecret() {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
-  if (process.env.NODE_ENV === 'production') throw new Error('SESSION_SECRET is not set. Run `npm run secrets` or set it in the environment.');
+  // The live site without SESSION_SECRET in .env: a key made once and kept in its own file next to the
+  // database (never inside it, and not in the database backups), so the site starts with no setup.
+  if (process.env.NODE_ENV === 'production') {
+    const file = path.join(path.dirname(DB_FILE), '.session-secret');
+    if (!fs.existsSync(file)) {
+      fs.writeFileSync(file, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
+      console.warn(`SESSION_SECRET is not set; made one and saved it in ${file}. Keep a copy of that file with your backups of .env.`);
+    }
+    return (process.env.SESSION_SECRET = fs.readFileSync(file, 'utf8').trim());
+  }
   let secret = getSetting('session_secret');
   if (!secret) {
     secret = crypto.randomBytes(32).toString('hex');

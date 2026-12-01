@@ -5,6 +5,7 @@ node_modules
 data
 public/wp-content
 public/_opt
+seed
 content-*.tar.gz
 .env
 .env.*

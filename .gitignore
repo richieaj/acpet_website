@@ -1,9 +1,13 @@
 node_modules/
 data/
-public/wp-content/
 public/wp-includes/
 .env
 .env.*
 !.env.example
-public/_opt/
 content-*.tar.gz
+# Files over GitHub's 100 MB limit: committed in pieces in seed/large instead (npm run seed:update).
+public/wp-content/uploads/2025/11/Dr.-Anil-Kumar-Jain-on-Energy-Policy-Dialogue-Series.mp4
+public/wp-content/uploads/2025/12/financing.pdf
+public/wp-content/uploads/2025/12/Jharkhand.mp4
+# Half-joined large file, if a start was interrupted.
+*.joining

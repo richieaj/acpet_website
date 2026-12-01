@@ -13,7 +13,8 @@
     "cdn:sync": "node scripts/cdn-sync.js",
     "backup": "node scripts/backup.js",
     "export-content": "node scripts/export-content.js",
-    "check-media": "node scripts/check-media.js"
+    "check-media": "node scripts/check-media.js",
+    "seed:update": "node scripts/make-seed.js"
   },
   "engines": {
     "node": ">=22.5"
