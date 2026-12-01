@@ -85,3 +85,13 @@ html.cms-editing .cms-flip-front, html.cms-editing .cms-flip-back { position: re
 /* Dropping a column on another column: the two swap places. */
 #cms-dropbox[data-swap] { outline-style: dashed; background: rgba(42, 111, 219, .1); }
 #cms-dropbox[data-swap]::after { content: "⇄ Swap places"; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 6px 12px; font: 600 13px/1.2 system-ui, sans-serif; color: #fff; background: #2A6FDB; border-radius: 6px; white-space: nowrap; }
+/* Alignment guides while dragging an item: blue for edges and other items, red for the section's centre. */
+.cms-guide { position: fixed; z-index: 2147483003; pointer-events: none; background: #2A6FDB; }
+.cms-guide[data-axis="x"] { width: calc(1px * var(--cms-ui, 1)); translate: -50% 0; }
+.cms-guide[data-axis="y"] { height: calc(1px * var(--cms-ui, 1)); translate: 0 -50%; }
+.cms-guide-centre { background: #e11d48; }
+.cms-guide-centre[data-axis="x"] { width: calc(2px * var(--cms-ui, 1)); background: repeating-linear-gradient(#e11d48 0 6px, transparent 6px 10px); }
+.cms-guide-centre[data-axis="y"] { height: calc(2px * var(--cms-ui, 1)); background: repeating-linear-gradient(90deg, #e11d48 0 6px, transparent 6px 10px); }
+.cms-guide[data-label]::after { content: attr(data-label); position: absolute; padding: 3px 6px; font: 600 11px/1 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; color: #fff; background: #e11d48; border-radius: 4px; white-space: nowrap; scale: var(--cms-ui, 1); }
+.cms-guide[data-axis="x"][data-label]::after { left: 4px; top: 4px; transform-origin: 0 0; }
+.cms-guide[data-axis="y"][data-label]::after { right: 4px; bottom: 4px; transform-origin: 100% 100%; }

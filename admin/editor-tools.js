@@ -404,3 +404,45 @@ export function coverOverflow(natW, natH, boxW, boxH) {
 
 /** The new position % after dragging the picture by delta px (dragging right shows more of its left). */
 export const shiftFocus = (pct, delta, overflow) => (overflow > 0.5 ? clampPct(pct - (delta / overflow) * 100) : pct);
+
+// --- alignment guides while dragging (like Wix/Figma) ---
+
+/**
+ * Where a dragged box should snap, and which guide lines to show.
+ * rect: the box where the pointer would put it; frame: the section it is placed in; others: boxes to line up with
+ * (all {left, top, width, height}, same coordinates). Its left edge, centre or right edge snaps to the section's
+ * edges and centre or to the other boxes' edges and centres when within tol px; the same for top, middle, bottom.
+ * Returns { dx, dy } to add to the move, and lines [{ axis: 'x'|'y', at, from, to, centre }] (centre: the section's middle).
+ */
+export function snapGuides(rect, frame, others = [], tol = 6) {
+  const pts = (r, axis) => {
+    const a = axis === 'x' ? r.left : r.top;
+    const s = axis === 'x' ? r.width : r.height;
+    return [a, a + s / 2, a + s];
+  };
+  const span = (r, axis) => (axis === 'x' ? [r.top, r.top + r.height] : [r.left, r.left + r.width]);
+  const out = { dx: 0, dy: 0, lines: [] };
+  for (const axis of ['x', 'y']) {
+    // The section's centre first: on a tie it wins, as it is what people line up with most.
+    const targets = [{ at: pts(frame, axis)[1], r: frame, centre: true }, ...[0, 2].map((i) => ({ at: pts(frame, axis)[i], r: frame }))];
+    for (const o of others) for (const at of pts(o, axis)) targets.push({ at, r: o });
+    let best = null;
+    for (const t of targets) for (const p of pts(rect, axis)) {
+      const d = t.at - p;
+      if (Math.abs(d) <= tol && (!best || Math.abs(d) < Math.abs(best.d) - 0.01)) best = { d, t };
+    }
+    if (!best) continue;
+    out[axis === 'x' ? 'dx' : 'dy'] = best.d;
+    // Every target the snapped box now touches gets a line, spanning both boxes.
+    const moved = axis === 'x' ? { ...rect, left: rect.left + best.d } : { ...rect, top: rect.top + best.d };
+    const seen = new Set();
+    for (const t of targets) {
+      if (seen.has(Math.round(t.at)) || !pts(moved, axis).some((p) => Math.abs(p - t.at) < 0.5)) continue;
+      seen.add(Math.round(t.at));
+      const [a1, a2] = span(t.r, axis);
+      const [b1, b2] = span(moved, axis);
+      out.lines.push({ axis, at: t.at, from: Math.min(a1, b1), to: Math.max(a2, b2), centre: !!t.centre });
+    }
+  }
+  return out;
+}

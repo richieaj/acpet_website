@@ -17,6 +17,8 @@ import compression from 'compression';
 import { assemble, escapeHtml, pageText, safeSlice } from './render.js';
 import { optimizeHtml } from './perf.js';
 import { menuError, readMenu, writeMenu } from './menu.js';
+import { siteMap } from './sitemap.js';
+import { PAGE_TEMPLATES, templateFor } from './templates.js';
 import { getManifest, onManifestChange, optimizeImage } from './optimize.js';
 import { checkPassword, newTotpSecret, otpauthUrl, seal, totpStep, unseal, verifyTotp } from './security.js';
 import { removeFile, syncFile } from './cdn.js';
@@ -294,6 +296,22 @@ function staleDraft(res, body, current, who) {
 
 api.get('/pages', (_req, res) => res.json(listPages()));
 
+// Pages screen and map: each page's thumbnail, preview text, place in the menu and links in and out (src/sitemap.js).
+api.get('/sitemap', (req, res) => {
+  const rows = db.prepare('SELECT * FROM pages ORDER BY slug = \'\' DESC, slug').all()
+    .map((r) => ({ ...r, blocks: JSON.parse(r.blocks || '[]'), draft: r.draft ? JSON.parse(r.draft) : null }));
+  const hosts = [req.get('host')];
+  try { hosts.push(new URL(getSetting('source_origin')).host); } catch { /* no source site recorded */ }
+  const images = getManifest().images || {};
+  // The small WebP copy where there is one, so the screen does not load dozens of full-size originals.
+  const thumbFor = (url) => {
+    let key = url;
+    try { key = decodeURIComponent(url).split('/').map(encodeURIComponent).join('/'); } catch { /* keep as written */ }
+    return images[url]?.url || images[key]?.url || url;
+  };
+  res.json(siteMap({ pages: rows, header: getSetting('header', ''), footer: getSetting('footer', ''), hosts, thumbFor }));
+});
+
 api.get('/pages/:id', (req, res) => {
   const page = getPage(req.params.id);
   if (!page) return res.status(404).json({ error: 'Page not found' });
@@ -370,11 +388,18 @@ api.post('/pages/:id/unpublish', (req, res) => {
   res.json(getPage(page.id));
 });
 
+// The starting layouts "New page" offers (src/templates.js).
+api.get('/page-templates', (_req, res) => res.json(PAGE_TEMPLATES.map(({ id, name, description }) => ({ id, name, description }))));
+
 api.post('/pages', (req, res) => {
-  const { title, slug, from } = req.body || {};
+  const { title, slug, from, template, name } = req.body || {};
   const clean = normalizeSlug(slug ?? title ?? '').replace(/[^a-z0-9/_-]+/g, '-');
   if (getPageBySlug(clean)) return res.status(400).json({ error: `A page with URL /${clean} already exists` });
   let base = { blocks: [], tail: getSetting('default_tail', '') };
+  const tpl = !from && template ? templateFor(template) : null;
+  if (template && !from && !tpl) return res.status(400).json({ error: 'Unknown page layout' });
+  // name: the page's short name for its heading and breadcrumbs ("Events"); the title is the longer SEO title.
+  if (tpl) base.blocks = tpl.blocks(String(name || title || clean).slice(0, 120));
   if (from) {
     const src = getPage(from);
     if (!src) return res.status(404).json({ error: 'Source page not found' });

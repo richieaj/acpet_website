@@ -276,3 +276,25 @@ test('dragging the only thing in a column moves the whole column (so two columns
   assert.equal(swapColumn(row, opts), null, 'a row is not inside a row');
   assert.equal(swapColumn(img, { ...opts, stop: (n) => n === wrap }), null, 'never climbs out of a widget');
 });
+
+test('dragging snaps to the centre and edges of the section and of other items, with a guide line for each', async () => {
+  const { snapGuides } = await import('../admin/editor-tools.js');
+  const frame = { left: 0, top: 0, width: 1000, height: 400 };
+  // 200 wide box at 397: its centre (497) is 3 px off the section's centre → snaps to 500.
+  const a = snapGuides({ left: 397, top: 50, width: 200, height: 40 }, frame);
+  assert.equal(a.dx, 3);
+  assert.equal(a.dy, 0, 'nothing near vertically');
+  assert.deepEqual(a.lines, [{ axis: 'x', at: 500, from: 0, to: 400, centre: true }]);
+  // Middle of the section vertically too: both lines.
+  const b = snapGuides({ left: 400, top: 182, width: 200, height: 40 }, frame);
+  assert.equal(b.dy, -2);
+  assert.deepEqual(b.lines.map((l) => [l.axis, l.at, l.centre]), [['x', 500, true], ['y', 200, true]]);
+  // Too far: no snap, no lines.
+  assert.deepEqual(snapGuides({ left: 380, top: 50, width: 200, height: 40 }, frame), { dx: 0, dy: 0, lines: [] });
+  // Left edge lines up with another item's left edge.
+  const c = snapGuides({ left: 104, top: 300, width: 50, height: 20 }, frame, [{ left: 100, top: 20, width: 300, height: 30 }]);
+  assert.equal(c.dx, -4);
+  assert.deepEqual(c.lines, [{ axis: 'x', at: 100, from: 20, to: 320, centre: false }]);
+  // The nearest target wins.
+  assert.equal(snapGuides({ left: 3, top: 300, width: 50, height: 20 }, frame, [{ left: 5, top: 0, width: 10, height: 10 }]).dx, 2);
+});

@@ -513,3 +513,34 @@ test('forms: shown on pages, checked, saved, emailed; spam and floods refused', 
   assert.equal(flood.status, 429);
   assert.ok(flood.data.message);
 });
+
+test('new page from a layout: theme sections with its name; the site map knows where every page is used', async () => {
+  const c = client();
+  assert.equal((await c('/api/login', { method: 'POST', body: { username: 'old', password: STRONG } })).status, 200);
+  const layouts = (await c('/api/page-templates')).data;
+  assert.deepEqual(layouts.map((t) => t.id), ['standard', 'text', 'blank']);
+  assert.equal((await c('/api/pages', { method: 'POST', body: { title: 'X', slug: 'x-layout', template: 'nope' } })).status, 400);
+
+  const made = await c('/api/pages', { method: 'POST', body: { title: 'Annual Events | ACPET', name: 'Annual <Events>', slug: 'annual-events', template: 'standard' } });
+  assert.equal(made.status, 200);
+  assert.equal(made.data.status, 'draft');
+  const html = made.data.blocks.map((b) => b.html).join('');
+  assert.deepEqual(made.data.blocks.map((b) => b.label), ['Banner', 'Breadcrumbs', 'Introduction']);
+  assert.match(html, /<h1>Annual &lt;Events&gt;<\/h1>/, 'the name is escaped');
+  assert.match(html, /Annual <span>&lt;Events&gt;<\/span>/, 'last word highlighted, as in the theme');
+  assert.equal(new Set(made.data.blocks.map((b) => b.id)).size, 3);
+
+  // The map lists it, hidden and reachable from nothing yet; a page linking to it changes that.
+  let map = (await c('/api/sitemap')).data;
+  let node = map.pages.find((p) => p.slug === 'annual-events');
+  assert.equal(node.status, 'draft');
+  assert.equal(node.name, 'Annual Events');
+  assert.deepEqual(node.linkedFrom, []);
+  const linker = (await c('/api/pages', { method: 'POST', body: { title: 'Linker', slug: 'linker-page' } })).data;
+  const rev = (await c(`/api/pages/${linker.id}`)).data.page.draft_rev;
+  await c(`/api/pages/${linker.id}/draft`, { method: 'PUT', body: { rev, page: { blocks: [{ id: 'l', type: 'section', label: 'S', html: '<a href="/annual-events/">events</a>' }] } } });
+  map = (await c('/api/sitemap')).data;
+  node = map.pages.find((p) => p.slug === 'annual-events');
+  assert.deepEqual(node.linkedFrom, [linker.id]);
+  assert.equal((await client()('/api/sitemap')).status, 401, 'signed-in admins only');
+});

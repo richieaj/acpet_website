@@ -1,6 +1,6 @@
 // Admin panel: page list, visual page editor, media library, global layout and users.
 
-import { ALIGNS, currentAlign, withAlign, repeatingItem, readingOrder, clampPct, freeItemStyle, STARTERS, FREE_CSS, BP, bpFor, snapshot, createHistory, dropSlot, dragShifts, dropIndex, moveItem, dropBefore, isWrapper, TEXT_PROPS, cssFromMap, withStyle, withHidden, effectiveStyle, parseStyleMap, SHADOWS, SWATCHES, withFreePlacement, withoutFreePlacement, isFreePlaced, coverOverflow, shiftFocus, swapColumn } from './editor-tools.js';
+import { ALIGNS, currentAlign, withAlign, repeatingItem, readingOrder, clampPct, freeItemStyle, STARTERS, FREE_CSS, BP, bpFor, snapshot, createHistory, dropSlot, dragShifts, dropIndex, moveItem, dropBefore, isWrapper, TEXT_PROPS, cssFromMap, withStyle, withHidden, effectiveStyle, parseStyleMap, SHADOWS, SWATCHES, withFreePlacement, withoutFreePlacement, isFreePlaced, coverOverflow, shiftFocus, swapColumn, snapGuides } from './editor-tools.js';
 import { WIDGETS, WIDGET_GROUPS, COLUMN_PRESETS, columnSpan, withColumnSpan, isColumn, iconClass, readIcon, withIcon, cleanHref, popupAutoScript, slideHtml, galleryItemHtml, SLIDER_CSS, SLIDER_RATIOS, logoGridItemHtml, ALERTS } from './widgets.js';
 
 // ---------- tiny DOM + API helpers ----------
@@ -97,6 +97,17 @@ function toast(msg, isError = false) {
 
 async function attempt(fn) {
   try { return await fn(); } catch (err) { toast(err.message, true); return undefined; }
+}
+
+// A Publish button says where things stand at a glance: "Publish" while there is something to put live,
+// "Publishing…" while it goes out, then "Published ✓", greyed out, until the next change.
+// state: 'pending' | 'busy' | 'live'. label: the wording for 'pending' (e.g. "Publish page").
+function setPublishState(btn, state, label = 'Publish') {
+  btn.disabled = state !== 'pending';
+  btn.classList.toggle('published', state === 'live');
+  btn.textContent = state === 'live' ? 'Published ✓' : state === 'busy' ? 'Publishing…' : label;
+  btn.title = state === 'live' ? 'Everything here is live. Make a change to publish again.'
+    : state === 'busy' ? 'Putting your changes live…' : 'Put the changes on the live site';
 }
 
 const fmtSize = (n) => (n == null ? '' : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -567,69 +578,289 @@ async function boot() {
 
 // ---------- pages ----------
 
+// Pages as cards (picture, name, SEO title, where it is used) grouped like the menu, or as a map of how
+// they link to each other. The data comes from /api/sitemap (src/sitemap.js).
 async function viewPages(main) {
-  const pages = await api('/pages');
-  const filter = h('input', { placeholder: 'Filter pages…', style: { maxWidth: '280px' } });
-  const tbody = h('tbody');
-  const draw = () => {
-    const q = filter.value.toLowerCase();
-    tbody.replaceChildren(...pages.filter((p) => `${p.title} ${p.slug}`.toLowerCase().includes(q)).map((p) => h('tr', null,
-      h('td', null, h('a', { href: `#/edit/${p.id}` }, h('strong', null, p.title || '(untitled)'))),
-      h('td', null, h('code', null, pageUrl(p.slug))),
-      h('td', null, h('div', { class: 'row', style: { gap: '6px' } },
-        h('span', { class: `badge ${p.status === 'draft' ? 'draft' : ''}` }, p.status === 'draft' ? 'Hidden' : 'Published'),
-        p.draft_updated_at ? h('span', { class: 'badge draft', style: { textTransform: 'none' }, title: `Saved by ${p.draft_author || 'someone'}, ${fmtDate(p.draft_updated_at)}` }, 'Unpublished changes') : null)),
-      h('td', { class: 'muted small' }, fmtDate(p.updated_at)),
-      h('td', null, h('div', { class: 'actions' },
-        h('a', { class: 'btn sm primary', href: `#/edit/${p.id}` }, 'Edit'),
-        h('a', { class: 'btn sm', href: pageUrl(p.slug), target: '_blank' }, 'View'),
-        h('button', { class: 'sm', onclick: () => newPageDialog(pages, p) }, 'Duplicate'),
-        p.slug ? h('button', { class: 'sm danger', onclick: async () => {
-          if (!(await confirmDialog(`Delete "${p.title}"? Its revision history is deleted too.`, 'Delete', true))) return;
-          if (await attempt(() => api(`/pages/${p.id}`, { method: 'DELETE' }))) { toast('Page deleted'); route(); }
-        } }, 'Delete') : null)))));
+  // An admin newer than the server it talks to (the server was not restarted after an update): say so, not "Not Found".
+  const map = await api('/sitemap').catch((err) => {
+    if (err.status !== 404) throw err;
+    main.replaceChildren(h('div', { class: 'card', style: { maxWidth: '560px' } },
+      h('h2', null, 'The site needs a restart'),
+      h('p', null, 'The admin was updated but the website server is still running the old version, so the Pages screen cannot load yet.'),
+      h('p', null, 'Stop the server (Ctrl+C in its window) and start it again with "npm start", then reload this page.'),
+      h('button', { class: 'primary', onclick: () => location.reload() }, 'Reload')));
+    return null;
+  });
+  if (!map) return;
+  const pages = map.pages;
+  pagesCache = pages; // the link pickers use this list; keep it as fresh as this screen
+  const byId = new Map(pages.map((p) => [p.id, p]));
+  const OTHER = 'Not in the menu';
+  const groups = [...map.sections, OTHER];
+  const st = { view: readPref('cms-pages-view') === 'map' ? 'map' : 'cards', q: '', sel: null };
+
+  // Pages in a group, menu order first, each followed by the pages that hang off it (sub-pages and pages only it links to).
+  const inGroup = (g) => {
+    const mine = pages.filter((p) => (p.group || OTHER) === g);
+    const kids = (p) => mine.filter((c) => !c.section && c.via === p.id);
+    const top = mine.filter((p) => p.section || !p.via || !mine.some((m) => m.id === p.via))
+      .sort((a, b) => (a.menuOrder ?? 1e9) - (b.menuOrder ?? 1e9) || a.name.localeCompare(b.name));
+    const out = [];
+    const walk = (p, depth) => { out.push({ p, depth }); kids(p).forEach((c) => walk(c, depth + 1)); };
+    top.forEach((p) => walk(p, 0));
+    return out;
   };
-  filter.addEventListener('input', draw);
-  draw();
+  const matches = (p) => !st.q || `${p.name} ${p.title} ${p.slug} ${p.menu.join(' ')}`.toLowerCase().includes(st.q);
+  const unreachable = (p) => p.slug !== '' && !p.menu.length && !p.inFooter && !p.linkedFrom.length;
+
+  const badges = (p) => [
+    h('span', { class: `badge ${p.status === 'draft' ? 'draft' : ''}` }, p.status === 'draft' ? 'Hidden' : 'Live'),
+    p.draft ? h('span', { class: 'badge draft', title: `Saved by ${p.draft_author || 'someone'}, ${fmtDate(p.draft_updated_at)}` }, 'Unpublished changes') : null,
+    unreachable(p) ? h('span', { class: 'badge warn', title: 'Not in the menu or footer, and no page links here: visitors cannot find it.' }, 'Nothing links here') : null,
+    p.broken.length ? h('span', { class: 'badge warn', title: `Links to pages that do not exist: ${p.broken.join(', ')}` }, `${p.broken.length} broken link${p.broken.length > 1 ? 's' : ''}`) : null,
+  ];
+  // Where the page is used, in words.
+  const usedIn = (p) => [
+    p.slug === '' ? 'Homepage' : null,
+    ...p.menu.map((m) => `Menu: ${m}`),
+    p.inFooter ? 'Footer' : null,
+    p.linkedFrom.length ? `Linked from ${p.linkedFrom.length} page${p.linkedFrom.length > 1 ? 's' : ''}` : null,
+  ].filter(Boolean);
+
+  async function remove(p) {
+    const uses = [...p.menu.map((m) => `the menu (${m})`), p.inFooter ? 'the footer' : null, p.linkedFrom.length ? `${p.linkedFrom.length} other page(s)` : null].filter(Boolean);
+    const warn = uses.length ? ` It is linked from ${uses.join(', ')}: those links will stop working.` : '';
+    if (!(await confirmDialog(`Delete "${p.name}"?${warn} Its history is deleted too.`, 'Delete', true))) return;
+    if (await attempt(() => api(`/pages/${p.id}`, { method: 'DELETE' }))) { toast('Page deleted'); route(); }
+  }
+  const actions = (p) => h('div', { class: 'actions' },
+    h('a', { class: 'btn sm primary', href: `#/edit/${p.id}` }, 'Edit'),
+    h('a', { class: 'btn sm', href: pageUrl(p.slug), target: '_blank', title: 'Open the live page in a new tab' }, 'View ↗'),
+    h('button', { class: 'sm', onclick: () => newPageDialog(pages, p) }, 'Duplicate'),
+    p.slug ? h('button', { class: 'sm ghost danger', 'aria-label': `Delete ${p.name}`, title: 'Delete', onclick: () => remove(p) }, '✕') : null);
+  const thumb = (p, cls) => (p.thumb
+    ? h('img', { class: cls, src: p.thumb, alt: '', loading: 'lazy' })
+    : h('div', { class: `${cls} empty`, 'aria-hidden': 'true' }, p.name.slice(0, 1)));
+
+  // --- cards ---
+  const card = (p, depth) => h('article', { class: `page-card${depth ? ' sub' : ''}` },
+    h('a', { href: `#/edit/${p.id}`, class: 'pc-thumb', 'aria-label': `Edit ${p.name}` }, thumb(p, 'pc-img')),
+    h('div', { class: 'pc-body' },
+      h('div', { class: 'pc-name' }, depth ? h('span', { class: 'muted', 'aria-hidden': 'true' }, '↳ ') : null, h('a', { href: `#/edit/${p.id}` }, p.name)),
+      h('div', { class: 'pc-seo', title: 'SEO title: shown in the browser tab and in Google results' }, p.title || '(no SEO title)'),
+      h('code', { class: 'pc-url' }, pageUrl(p.slug)),
+      h('div', { class: 'row wrap pc-badges' }, badges(p)),
+      h('div', { class: 'pc-used small muted' }, usedIn(p).join(' · ') || 'Not used anywhere yet'),
+      actions(p)));
+  const drawCards = () => h('div', { class: 'stack' }, groups.map((g) => {
+    const list = inGroup(g).filter(({ p }) => matches(p));
+    if (!list.length) return null;
+    return h('section', { class: 'page-group' },
+      h('h2', null, g, h('span', { class: 'muted small' }, ` ${list.length}`)),
+      g === OTHER ? h('p', { class: 'muted small' }, 'These pages are not in the menu. Visitors reach them through the footer or links on other pages; a page marked "Nothing links here" cannot be found at all.') : null,
+      h('div', { class: 'page-grid' }, list.map(({ p, depth }) => card(p, depth))));
+  }));
+
+  // --- map: a column per menu section; click a page to see what it links to and what links to it ---
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('class', 'map-lines');
+  svg.setAttribute('aria-hidden', 'true');
+  const detail = h('aside', { class: 'map-detail card pad' });
+  const mapEl = h('div', { class: 'map' });
+  const nodeEls = new Map();
+  const select = (id) => { st.sel = st.sel === id ? null : id; paintMap(); };
+  const drawMap = () => {
+    nodeEls.clear();
+    const cols = groups.map((g) => {
+      const list = inGroup(g);
+      if (!list.length) return null;
+      return h('div', { class: 'map-col' },
+        h('div', { class: 'map-col-head' }, g, h('span', { class: 'muted' }, ` ${list.length}`)),
+        list.map(({ p, depth }) => {
+          const el = h('button', { class: `map-node${unreachable(p) ? ' alone' : ''}${p.status === 'draft' ? ' hidden-page' : ''}`, style: { marginLeft: `${depth * 14}px` }, title: `${p.title}\n${pageUrl(p.slug)}`, onclick: () => select(p.id) },
+            thumb(p, 'mn-img'), h('span', { class: 'mn-name' }, p.name));
+          nodeEls.set(p.id, el);
+          return el;
+        }));
+    });
+    mapEl.replaceChildren(h('div', { class: 'map-cols' }, cols), svg);
+    paintMap();
+  };
+  const linkList = (ids, empty) => (ids.length
+    ? h('ul', { class: 'map-links' }, ids.map((id) => h('li', null, h('button', { class: 'link-btn', onclick: () => select(id) }, byId.get(id).name))))
+    : h('p', { class: 'muted small' }, empty));
+  function paintMap() {
+    const p = st.sel && byId.get(st.sel);
+    const ins = new Set(p ? p.linkedFrom : []);
+    const outs = new Set(p ? p.linksTo : []);
+    for (const [id, el] of nodeEls) {
+      const page = byId.get(id);
+      el.classList.toggle('sel', id === st.sel);
+      el.classList.toggle('in', ins.has(id));
+      el.classList.toggle('out', outs.has(id));
+      el.classList.toggle('dim', (!!p && id !== st.sel && !ins.has(id) && !outs.has(id)) || !matches(page));
+    }
+    detail.replaceChildren(...(p ? [
+      thumb(p, 'md-img'),
+      h('h2', null, p.name),
+      h('div', { class: 'small muted' }, p.title),
+      h('code', null, pageUrl(p.slug)),
+      h('div', { class: 'row wrap', style: { gap: '6px' } }, badges(p)),
+      h('div', { class: 'small' }, usedIn(p).join(' · ') || 'Not used anywhere yet'),
+      actions(p),
+      h('h3', null, h('span', { class: 'key in' }), `Linked from other pages (${p.linkedFrom.length})`), linkList(p.linkedFrom, p.menu.length || p.inFooter ? 'Only the menu or footer links here.' : 'No page links here.'),
+      h('h3', null, h('span', { class: 'key out' }), `Links to other pages (${p.linksTo.length})`), linkList(p.linksTo, 'This page does not link to other pages.'),
+      p.broken.length ? h('div', null, h('h3', null, 'Broken links'), h('ul', { class: 'map-links' }, p.broken.map((b) => h('li', null, h('code', null, b))))) : null,
+    ] : [h('p', { class: 'muted' }, 'Click a page to see which pages link to it (blue) and which pages it links to (green).'),
+      h('p', { class: 'small muted' }, 'Columns follow the menu. Indented pages hang off the page above them. A red outline means nothing links to that page.')]));
+    // Lines are drawn after layout, from each linking page to the selected one and from it to each page it links to.
+    requestAnimationFrame(() => {
+      svg.replaceChildren();
+      if (!p || !nodeEls.get(p.id)?.isConnected) return;
+      const box = mapEl.getBoundingClientRect();
+      svg.setAttribute('width', mapEl.scrollWidth);
+      svg.setAttribute('height', mapEl.scrollHeight);
+      const at = (el) => { const r = el.getBoundingClientRect(); return { l: r.left - box.left + mapEl.scrollLeft, r: r.right - box.left + mapEl.scrollLeft, y: r.top - box.top + mapEl.scrollTop + r.height / 2 }; };
+      const line = (a, b, kind) => {
+        const A = at(a); const B = at(b);
+        const right = B.l >= A.r;
+        const x1 = right ? A.r : A.l; const x2 = right ? B.l : B.r;
+        const bend = Math.max(40, Math.abs(x2 - x1) / 2) * (right ? 1 : -1);
+        const path = document.createElementNS(svgNS, 'path');
+        path.setAttribute('d', `M${x1},${A.y} C${x1 + bend},${A.y} ${x2 - bend},${B.y} ${x2},${B.y}`);
+        path.setAttribute('class', kind);
+        svg.append(path);
+      };
+      const me = nodeEls.get(p.id);
+      ins.forEach((id) => nodeEls.get(id) && line(nodeEls.get(id), me, 'in'));
+      outs.forEach((id) => nodeEls.get(id) && line(me, nodeEls.get(id), 'out'));
+    });
+  }
+  mapEl.addEventListener('scroll', () => st.sel && paintMap());
+
+  // --- screen ---
+  const body = h('div');
+  const viewBtns = [['cards', 'Cards'], ['map', 'Map']].map(([k, label]) => h('button', { class: 'sm', 'data-v': k, onclick: () => { st.view = k; writePref('cms-pages-view', k); draw(); } }, label));
+  const filter = h('input', { type: 'search', placeholder: 'Find a page…', 'aria-label': 'Find a page', style: { width: '200px' } });
+  filter.addEventListener('input', () => { st.q = filter.value.trim().toLowerCase(); if (st.view === 'map') paintMap(); else draw(); });
+  function draw() {
+    viewBtns.forEach((b) => b.classList.toggle('active', b.dataset.v === st.view));
+    if (st.view === 'map') { body.replaceChildren(h('div', { class: 'map-wrap' }, mapEl, detail)); drawMap(); } else body.replaceChildren(drawCards());
+  }
+  const live = pages.filter((p) => p.status !== 'draft').length;
+  const pending = pages.filter((p) => p.draft).length;
+  const lost = pages.filter(unreachable).length;
   main.append(
     h('div', { class: 'head' },
-      h('div', null, h('h1', null, 'Pages'), h('div', { class: 'muted' }, `${pages.length} pages`)),
-      h('div', { class: 'row' }, filter, h('button', { class: 'primary', onclick: () => newPageDialog(pages) }, '+ New page'))),
-    h('div', { class: 'card' }, h('table', null,
-      h('thead', null, h('tr', null, ['Title', 'URL', 'Status', 'Updated', ''].map((t) => h('th', null, t)))), tbody)));
+      h('div', null, h('h1', null, 'Pages'), h('div', { class: 'muted' }, [`${live} live`, pages.length - live ? `${pages.length - live} hidden` : null, pending ? `${pending} with unpublished changes` : null, lost ? `${lost} that nothing links to` : null].filter(Boolean).join(' · '))),
+      h('div', { class: 'row wrap' }, filter, h('div', { class: 'seg', role: 'group', 'aria-label': 'Show pages as' }, viewBtns), h('button', { class: 'primary', onclick: () => newPageDialog(pages) }, '+ New page'))),
+    body);
+  draw();
 }
 
 function slugify(s) {
   return s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9/]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
-function newPageDialog(pages, from = null) {
-  const title = h('input', { value: from ? `${from.title} (copy)` : '' });
-  const slug = h('input', { value: from ? `${from.slug || 'home'}-copy` : '' });
-  let slugTouched = !!from;
-  title.addEventListener('input', () => { if (!slugTouched) slug.value = slugify(title.value); });
-  slug.addEventListener('input', () => { slugTouched = true; });
-  const base = h('select', null,
-    h('option', { value: '' }, 'Blank page (site header and footer only)'),
-    pages.map((p) => h('option', { value: p.id, selected: from && p.id === from.id }, `Copy of: ${p.title || pageUrl(p.slug)}`)));
+// New page in three plain steps: what to start from, its name (SEO title and address follow by themselves),
+// and, if wanted, where it goes in the menu. from: a page to duplicate (skips the choice of layout).
+async function newPageDialog(pages, from = null) {
+  const layouts = await api('/page-templates').catch(() => []);
+  const home = pages.find((p) => p.slug === '');
+  const suffix = home?.title?.includes('|') ? home.title : 'ACPET';
+  const nameOf = (p) => (p.name || (p.title || '').split(' | ')[0].split(' – ').pop() || pageUrl(p.slug));
+  const st = { start: from ? 'copy' : 'standard', copyId: from?.id ?? pages[0]?.id, seoTouched: false, slugTouched: false };
+
+  // 1. Start from: a tile per layout, plus "Copy a page".
+  const copySel = h('select', { 'aria-label': 'Page to copy' }, pages.map((p) => h('option', { value: p.id, selected: p.id === st.copyId }, `${nameOf(p)} — ${pageUrl(p.slug)}`)));
+  const copyThumb = h('div', { class: 'np-copy-thumb' });
+  const showCopy = () => { const p = pages.find((x) => String(x.id) === copySel.value); copyThumb.replaceChildren(p?.thumb ? h('img', { src: p.thumb, alt: '' }) : h('span', { class: 'muted small' }, 'No picture')); };
+  copySel.addEventListener('change', () => { st.copyId = Number(copySel.value); showCopy(); });
+  showCopy();
+  const tiles = h('div', { class: 'np-tiles', role: 'radiogroup', 'aria-label': 'Start from' });
+  const drawTiles = () => tiles.replaceChildren(...[...layouts, { id: 'copy', name: 'Copy a page', description: 'Start from an existing page, with all its sections.' }].map((t) => h('button', {
+    type: 'button', class: `np-tile${st.start === t.id ? ' on' : ''}`, role: 'radio', 'aria-checked': String(st.start === t.id),
+    onclick: () => { st.start = t.id; drawTiles(); copyRow.hidden = t.id !== 'copy'; },
+  }, h('div', { class: `np-art np-art-${t.id}`, 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('strong', null, t.name), h('span', { class: 'small muted' }, t.description))));
+  drawTiles();
+  const copyRow = h('div', { class: 'row', style: { gap: '12px' }, hidden: st.start !== 'copy' }, copyThumb, h('label', { class: 'field grow' }, h('span', null, 'Page to copy'), copySel));
+
+  // 2. Name; the SEO title and address follow it until changed by hand.
+  const name = h('input', { value: from ? `${nameOf(from)} (copy)` : '', placeholder: 'e.g. Events', 'aria-label': 'Page name' });
+  const seo = h('input', { 'aria-label': 'SEO title' });
+  const slug = h('input', { 'aria-label': 'Web address' });
+  const slugNote = h('div', { class: 'small' });
+  const sync = () => {
+    if (!st.seoTouched) seo.value = name.value.trim() ? `${name.value.trim()} | ${suffix}` : '';
+    if (!st.slugTouched) slug.value = slugify(name.value);
+    const s = slugify(slug.value);
+    const taken = pages.find((p) => p.slug === s);
+    slugNote.className = `small ${taken ? 'np-bad' : 'muted'}`;
+    slugNote.textContent = !s ? 'The address is made from the name.' : taken ? `Already used by "${nameOf(taken)}". Choose another address.` : `The page will be at ${location.host}/${s}/`;
+  };
+  name.addEventListener('input', sync);
+  seo.addEventListener('input', () => { st.seoTouched = true; });
+  slug.addEventListener('input', () => { st.slugTouched = true; sync(); });
+  sync();
+
+  // 3. Menu: as a link in one of the dropdowns, as a new main item, or not yet.
+  let menu = null;
+  try { menu = await api('/menu'); } catch { /* header not in the usual shape: the Menu screen says so */ }
+  const where = h('select', { 'aria-label': 'Add to the menu' },
+    h('option', { value: '' }, 'Not yet (I can add it later in Menu)'),
+    (menu?.menu.main || []).map((m, i) => (m.links.length ? h('option', { value: `in:${i}` }, `In the "${m.label}" dropdown`) : null)),
+    menu ? h('option', { value: 'main' }, 'As a new item on the main menu bar') : null,
+    menu ? h('option', { value: 'top' }, 'In the small links above the menu') : null);
+
+  const step = (n, title, ...kids) => h('section', { class: 'np-step' }, h('h3', null, h('span', { class: 'np-num' }, n), title), ...kids);
+  const body = h('div', { class: 'stack' },
+    from ? null : step(1, 'Start from', tiles, copyRow),
+    step(from ? 1 : 2, 'Name the page',
+      h('label', { class: 'field' }, h('span', null, 'Page name (shown as its heading and in the menu)'), name),
+      h('details', { class: 'advanced' }, h('summary', null, 'SEO title and web address (filled in for you)'),
+        h('label', { class: 'field' }, h('span', null, 'SEO title: shown in the browser tab and in Google'), seo),
+        h('label', { class: 'field' }, h('span', null, 'Web address, e.g. events or projects/new-project'), slug)),
+      slugNote),
+    menu ? step(from ? 2 : 3, 'Add it to the menu?', where, h('p', { class: 'small muted' }, 'The menu link waits with the page: both go live together when you press Publish in the page editor.')) : null);
+
+  async function addToMenu(page) {
+    const link = { label: name.value.trim(), href: pageUrl(page.slug), newTab: false };
+    const m = structuredClone(menu.menu);
+    if (where.value === 'main') m.main.push({ label: link.label, href: link.href, newTab: false, description: '', image: '', links: [] });
+    else if (where.value === 'top') m.top.push(link);
+    else m.main[Number(where.value.slice(3))].links.push(link);
+    try {
+      await api('/menu', { method: 'PUT', body: { rev: menu.draft_rev, menu: m } });
+      return true;
+    } catch (err) {
+      toast(`The page was made, but could not be added to the menu (${err.message}). Add it in Menu.`, true);
+      return false;
+    }
+  }
+
   modal({
-    title: from ? 'Duplicate page' : 'New page',
-    body: h('div', { class: 'stack' },
-      h('label', { class: 'field' }, h('span', null, 'Title (browser tab / SEO title)'), title),
-      h('label', { class: 'field' }, h('span', null, 'URL path, e.g. events or projects/new-project'), slug),
-      h('label', { class: 'field' }, h('span', null, 'Start from'), base),
-      h('p', { class: 'muted small' }, 'New pages start as drafts: only logged-in admins can view them until published.')),
+    title: from ? `Duplicate "${nameOf(from)}"` : 'New page',
+    wide: true,
+    body,
     actions: [{ label: 'Cancel' }, {
-      label: 'Create', primary: true,
+      label: 'Create page', primary: true,
       onClick: async () => {
-        if (!slug.value.trim()) { toast('URL path is required', true); return false; }
-        const page = await attempt(() => api('/pages', { method: 'POST', body: { title: title.value, slug: slug.value, from: base.value || null } }));
+        if (!name.value.trim()) { toast('Give the page a name', true); name.focus(); return false; }
+        const s = slugify(slug.value);
+        if (!s) { toast('The page needs a web address', true); return false; }
+        if (pages.some((p) => p.slug === s)) { toast(`/${s}/ is already used by another page`, true); return false; }
+        const copy = st.start === 'copy' ? st.copyId : null;
+        const page = await attempt(() => api('/pages', { method: 'POST', body: { title: seo.value.trim() || name.value.trim(), name: name.value.trim(), slug: s, from: copy, template: copy ? null : st.start } }));
         if (!page) return false;
+        pagesCache = [...pagesCache, page];
+        const inMenu = where.value && menu ? await addToMenu(page) : false;
+        toast(inMenu ? 'Page created and added to the menu draft. Edit it, then Publish to put both live.' : 'Page created. It stays hidden until you Publish.');
         location.hash = `#/edit/${page.id}`;
       },
     }],
   });
-  setTimeout(() => title.focus(), 0);
+  setTimeout(() => name.focus(), 0);
 }
 
 // ---------- media page ----------
@@ -652,6 +883,7 @@ async function viewMenu(main) {
   const status = h('span', { class: 'badge', style: { textTransform: 'none' } });
   const dirtyEl = h('span', { class: 'dirty small', style: { color: 'var(--warn)' } });
   const discardBtn = h('button', { class: 'danger', onclick: () => discard() }, 'Discard draft');
+  const publishBtn = h('button', { class: 'primary', onclick: () => publish() }, 'Publish');
   const changed = () => { st.dirty = true; drawTop(); };
   leaveGuard = () => (st.dirty ? confirmDialog('You have menu changes that are not saved yet. Leave without saving them?', 'Leave without saving', true) : true);
 
@@ -660,6 +892,7 @@ async function viewMenu(main) {
     status.className = `badge${st.draft ? ' draft' : ''}`;
     dirtyEl.textContent = st.dirty ? '● unsaved changes' : '';
     discardBtn.hidden = !st.draft;
+    setPublishState(publishBtn, st.draft || st.dirty ? 'pending' : 'live');
   };
   // A short page name for a new menu link: "About Us – Our Team | ACPET | …" → "Our Team".
   const nameFor = (href) => {
@@ -779,7 +1012,8 @@ async function viewMenu(main) {
     if (st.dirty && !(await save())) return;
     if (!st.draft) return toast('Nothing to publish: the menu is already live.');
     if (!(await confirmDialog('Publish the menu? It changes the header on every page straight away.', 'Publish'))) return;
-    if (await attempt(() => api('/globals/publish', { method: 'POST', body: { rev: st.rev } }))) { st.dirty = false; toast('Menu published'); route(); }
+    setPublishState(publishBtn, 'busy');
+    if (await attempt(() => api('/globals/publish', { method: 'POST', body: { rev: st.rev } }))) { st.dirty = false; toast('Menu published'); route(); } else drawTop();
   }
   async function discard() {
     if (!(await confirmDialog('Throw away all unpublished changes to the shared header, footer and head code, including any made in a page editor or on the Header, footer & head page? The live menu stays as it is.', 'Discard draft', true))) return;
@@ -793,7 +1027,7 @@ async function viewMenu(main) {
         h('button', { onclick: async () => { if (st.dirty && !(await save())) return; window.open('/?preview=draft', '_blank'); } }, 'Preview ↗'),
         discardBtn,
         h('button', { onclick: () => save() }, 'Save draft'),
-        h('button', { class: 'primary', onclick: () => publish() }, 'Publish'))),
+        publishBtn)),
     body);
   drawTop();
   draw();
@@ -822,6 +1056,7 @@ async function viewLayout(main) {
   const dirtyEl = h('span', { class: 'dirty small', style: { color: 'var(--warn)' } });
   const who = h('div', { class: 'small muted', style: { marginTop: '6px', maxWidth: '640px' } });
   const discardBtn = h('button', { class: 'danger', onclick: () => discard() }, 'Discard draft');
+  const publishBtn = h('button', { class: 'primary', onclick: () => publish() }, 'Publish');
   leaveGuard = () => (st.dirty ? confirmDialog('You have header/footer changes that are not saved yet. Leave without saving them?', 'Leave without saving', true) : true);
 
   const drawTop = () => {
@@ -829,6 +1064,7 @@ async function viewLayout(main) {
     status.className = `badge${st.draft ? ' draft' : ''}`;
     dirtyEl.textContent = st.dirty ? '● unsaved changes' : '';
     discardBtn.hidden = !st.draft;
+    setPublishState(publishBtn, st.draft || st.dirty ? 'pending' : 'live');
     who.textContent = st.draft
       ? `Unpublished changes to ${layoutParts(Object.keys(st.draft))}${g.draft_author ? ` (last saved by ${g.draft_author})` : ''}. They show in Preview and in the page editors, and go live with the next Publish here, in the Menu or in any page editor.`
       : 'Changes are saved as a draft first. Visitors see them only after Publish.';
@@ -875,7 +1111,8 @@ async function viewLayout(main) {
     if (st.dirty && !(await save())) return;
     if (!st.draft) return toast('Nothing to publish: the live site already uses this.');
     if (!(await confirmDialog(`Publish ${layoutParts(Object.keys(st.draft))}? It changes every page straight away. The current version is kept in History.`, 'Publish'))) return;
-    if (await attempt(() => api('/globals/publish', { method: 'POST', body: { rev: st.rev } }))) { st.dirty = false; toast('Published'); route(); }
+    setPublishState(publishBtn, 'busy');
+    if (await attempt(() => api('/globals/publish', { method: 'POST', body: { rev: st.rev } }))) { st.dirty = false; toast('Published'); route(); } else drawTop();
   }
   async function discard() {
     if (!(await confirmDialog(`Throw away the unpublished changes to ${layoutParts(Object.keys(st.draft || {}))}, including any made in the menu or a page editor? The live site stays as it is.`, 'Discard draft', true))) return;
@@ -900,7 +1137,7 @@ async function viewLayout(main) {
         h('button', { onclick: async () => { if (st.dirty && !(await save())) return; window.open('/?preview=draft', '_blank'); } }, 'Preview ↗'),
         discardBtn,
         h('button', { onclick: () => save() }, 'Save draft'),
-        h('button', { class: 'primary', onclick: () => publish() }, 'Publish'))),
+        publishBtn)),
     h('div', { class: 'card pad stack' }, tabBar, note, holder),
     h('div', { class: 'card pad', style: { marginTop: '16px' } }, h('h2', null, 'History'), h('p', { class: 'small muted' }, 'Each Publish keeps the version it replaced.'), revs));
   show(active);
@@ -1483,6 +1720,7 @@ async function viewEditor(id) {
     baseline: {},
     broken: new Set(),
     dirty: false,
+    publishing: false, // while true the Publish button keeps saying "Publishing…"
     sel: null,
     ce: null,
     hover: null,
@@ -1552,7 +1790,7 @@ async function viewEditor(id) {
     stateEl.className = `badge ${st.live.status === 'draft' || pending ? 'draft' : ''}`;
     dirtyEl.textContent = st.dirty ? '● unsaved changes' : '';
     discardBtn.hidden = !pending;
-    publishBtn.textContent = st.live.status === 'draft' ? 'Publish page' : 'Publish';
+    if (!st.publishing) setPublishState(publishBtn, pending || st.dirty || st.live.status === 'draft' ? 'pending' : 'live', st.live.status === 'draft' ? 'Publish page' : 'Publish');
     deviceBtns.forEach((b) => b.classList.toggle('active', b.dataset.d === st.device));
     undoBtn.disabled = !hist.canUndo && !st.dirty;
     redoBtn.disabled = !hist.canRedo;
@@ -1654,6 +1892,8 @@ async function viewEditor(id) {
     const top = regionTop(el);
     const hasNeighbours = (n) => [...n.parentElement.children].some((c) => c !== n && !['STYLE', 'SCRIPT', 'TEMPLATE'].includes(c.tagName));
     let item = el.tagName === 'IMG' ? repeatingItem(el, top) || el : el;
+    // In the shared header and footer a menu entry moves as a whole: its link together with its dropdown.
+    if (!regionOf(el).startsWith('block:')) { const li = el.closest('li'); if (li && top.contains(li)) item = li; }
     // Never climbs out of a column: the heading alone in a column moves, not the column.
     const inColumn = (n) => isColumn(n.parentElement?.getAttribute('class')) && n.parentElement.parentElement?.classList.contains('row');
     while (item && item !== top && !hasNeighbours(item) && !inColumn(item)) item = item.parentElement;
@@ -1668,6 +1908,8 @@ async function viewEditor(id) {
     if (!item) { mv.style.display = 'none'; return; }
     const r = item.getBoundingClientRect();
     mv.style.display = 'block';
+    // Header and footer items only trade places with their neighbours (see dropTargetAt); say which way.
+    mv.textContent = sharedRegion(item) ? (sideBySideOf(item.parentElement) ? '⇆ Drag left or right' : '⇅ Drag up or down') : '⠿ Drag to move';
     // Just above the item, so it never covers the text being clicked (inside only when there is no room above).
     const h = mv.getBoundingClientRect().height || 24;
     const above = r.top + doc.defaultView.scrollY - h - 2;
@@ -1975,7 +2217,7 @@ async function viewEditor(id) {
       if (placed && !(st.ce && st.ce.contains(e.target))) {
         e.target.setPointerCapture?.(e.pointerId);
         const box = placed.offsetParent || placed.parentElement;
-        drag = { item: placed, placed: true, onHandle, x0: e.clientX, y0: e.clientY, moved: false, box: box.getBoundingClientRect(), start: placeOf(placed, box) };
+        drag = { item: placed, placed: true, onHandle, x0: e.clientX, y0: e.clientY, moved: false, box: box.getBoundingClientRect(), start: placeOf(placed, box), r: placed.getBoundingClientRect() };
         return;
       }
       const item = onHandle ? st.sel : e.target.closest?.('.cms-free > .cms-free-item');
@@ -2004,8 +2246,10 @@ async function viewEditor(id) {
           if (inPx && keepsPixels(item) && start.pw) setStyle(item, 'height', `${Math.max(8, Math.round((start.pw + dx) * (start.ph / start.pw)))}px`);
         }
         else {
-          setStyle(item, 'left', `${clampPct(start.x + (dx / box.width) * 100, -50, 100)}%`);
-          setStyle(item, 'top', `${Math.round(start.y + dy)}px`);
+          const s = snapTo(drag, dx, dy, e.altKey);
+          // Two decimals (not clampPct's one), so a snapped item is centred to the pixel on wide sections.
+          setStyle(item, 'left', `${+Math.min(100, Math.max(-50, start.x + ((dx + s.dx) / box.width) * 100)).toFixed(2)}%`);
+          setStyle(item, 'top', `${Math.round(start.y + dy + s.dy)}px`);
         }
         placeHandle();
         return;
@@ -2013,8 +2257,9 @@ async function viewEditor(id) {
       const v = BP[bpFor(st.device)];
       if (drag.onHandle) item.style.setProperty(v.w, `${clampPct(((r.width + dx) / box.width) * 100, 5, 100)}%`);
       else {
-        item.style.setProperty(v.x, `${clampPct(((r.left - box.left + dx) / box.width) * 100, 0, 95)}%`);
-        item.style.setProperty(v.y, `${clampPct(((r.top - box.top + dy) / box.height) * 100, 0, 95)}%`);
+        const s = snapTo(drag, dx, dy, e.altKey);
+        item.style.setProperty(v.x, `${clampPct(((r.left - box.left + dx + s.dx) / box.width) * 100, 0, 95)}%`);
+        item.style.setProperty(v.y, `${clampPct(((r.top - box.top + dy + s.dy) / box.height) * 100, 0, 95)}%`);
       }
       placeHandle();
     });
@@ -2024,6 +2269,7 @@ async function viewEditor(id) {
       if (sd) { sectionMove(e.clientY); endSectionDrag(true); return; }
       if (md) { itemMove(e.clientX, e.clientY, e.shiftKey); endItemDrag(true); return; }
       if (!drag) return;
+      showGuides([]);
       if (drag.moved && drag.placed) { renderInspector(); drag = null; return; }
       if (drag.moved) {
         if (bpFor(st.device) === 'd') sortFree(drag.item.parentElement);
@@ -2046,13 +2292,54 @@ async function viewEditor(id) {
     doc.addEventListener('dblclick', (e) => { e.preventDefault(); if (!isUi(e.target)) startInlineEdit(e.target); }, true);
     doc.addEventListener('submit', (e) => e.preventDefault(), true);
     doc.addEventListener('input', () => { markDirty(); placeHandle(); });
-    doc.addEventListener('pointercancel', () => { if (sd) endSectionDrag(false); if (md) endItemDrag(false); });
+    doc.addEventListener('pointercancel', () => { if (sd) endSectionDrag(false); if (md) endItemDrag(false); showGuides([]); });
     doc.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { if (sd) endSectionDrag(false); if (md) endItemDrag(false); stopInlineEdit(); }
       if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); }
       // While typing, Ctrl+Z is the browser's own letter-by-letter undo; the typing session is one step afterwards.
       else if (!st.ce && !sd && !md) undoKey(e);
     });
+  }
+
+  // Alignment guides while dragging an item: its edges and centre snap to the section's centre and edges, to the
+  // page's content column and to other placed items, and a line shows each match (red: the section's centre).
+  // Holding Alt moves it freely.
+  function snapTo(d, dx, dy, free) {
+    const doc = frameDoc();
+    const rect = { left: d.r.left + dx, top: d.r.top + dy, width: d.r.width, height: d.r.height };
+    if (free) { showGuides([]); return { dx: 0, dy: 0 }; }
+    const sec = d.item.offsetParent || d.item.parentElement;
+    const others = [...sec.querySelectorAll('[data-cms], .cms-free-item')]
+      .filter((n) => n !== d.item && !d.item.contains(n) && !n.contains(d.item) && doc.defaultView.getComputedStyle(n).position === 'absolute')
+      .map((n) => n.getBoundingClientRect()).filter((b) => b.width && b.height);
+    // The theme's content column (.container): lining text up with the rest of the page.
+    const col = [...sec.querySelectorAll('.container')].find((c) => !c.contains(d.item) && c.getBoundingClientRect().width);
+    if (col) {
+      const b = col.getBoundingClientRect();
+      const cs = doc.defaultView.getComputedStyle(col);
+      const l = b.left + parseFloat(cs.paddingLeft);
+      others.push({ left: l, top: b.top, width: b.right - parseFloat(cs.paddingRight) - l, height: b.height });
+    }
+    const s = snapGuides(rect, d.box, others, 6 / (st.scale || 1));
+    showGuides(s.lines);
+    return s;
+  }
+
+  function showGuides(lines) {
+    const doc = frameDoc();
+    if (!doc?.body) return;
+    doc.querySelectorAll('.cms-guide').forEach((n) => n.remove());
+    for (const l of lines) {
+      const n = doc.createElement('div');
+      n.className = `cms-guide${l.centre ? ' cms-guide-centre' : ''}`;
+      n.setAttribute('data-cms-ui', '');
+      Object.assign(n.style, l.axis === 'x'
+        ? { left: `${l.at}px`, top: `${l.from}px`, height: `${l.to - l.from}px` }
+        : { top: `${l.at}px`, left: `${l.from}px`, width: `${l.to - l.from}px` });
+      n.dataset.axis = l.axis;
+      if (l.centre) n.dataset.label = l.axis === 'x' ? 'Centre' : 'Middle';
+      doc.body.append(n);
+    }
   }
 
   // DOM order follows reading order so phones (which stack items) read top to bottom, left to right.
@@ -2221,9 +2508,20 @@ async function viewEditor(id) {
     return { parent: n.parentElement, before: before ? n : n.nextSibling, rect, side, edge: before ? 'start' : 'end' };
   }
 
+  // The shared header and footer (theirs is the theme's markup, which the menu scripts and the Menu screen read).
+  const sharedRegion = (el) => { const r = regionOf(el); return r === 'header' || r === 'footer'; };
+
   /** Where a drop at (x, y) in the preview goes, or null. moving = the element being moved, if any. */
   function dropTargetAt(x, y, moving) {
     const doc = frameDoc();
+    // A header or footer item only trades places with its neighbours (main menu items left or right, links in a
+    // dropdown up or down), so the menu keeps the shape its dropdowns depend on.
+    if (moving && sharedRegion(moving)) {
+      const sibs = shownKids(moving.parentElement).filter((c) => c !== moving);
+      if (!sibs.length) return null;
+      const dist = (c) => { const r = c.getBoundingClientRect(); return Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)); };
+      return relativeTo(sibs.reduce((a, b) => (dist(b) < dist(a) ? b : a)), x, y);
+    }
     for (let n of doc.elementsFromPoint(x, y)) {
       if (n.closest('[data-cms-ui]') || (moving && (n === moving || moving.contains(n)))) continue;
       while (n.parentElement && INLINE.has(n.tagName)) n = n.parentElement;
@@ -4258,7 +4556,8 @@ async function viewEditor(id) {
       : '';
     const what = st.live.status === 'draft' ? 'Publish this page? It becomes visible to visitors.' : 'Publish your changes? Visitors will see them straight away.';
     if (!(await confirmDialog(what + shared, 'Publish'))) return;
-    publishBtn.disabled = true;
+    st.publishing = true;
+    setPublishState(publishBtn, 'busy');
     try {
       let res;
       try {
@@ -4269,11 +4568,12 @@ async function viewEditor(id) {
         return viewEditor(st.page.id);
       }
       toast(`Published. ${pageUrl(res.slug)} is live.`);
-      viewEditor(st.page.id);
+      viewEditor(st.page.id); // reopens with nothing pending, so the button shows "Published ✓"
     } catch (err) {
       toast(err.message, true);
     } finally {
-      publishBtn.disabled = false;
+      st.publishing = false;
+      updateTop();
     }
   }
 
