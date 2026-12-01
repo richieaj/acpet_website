@@ -2,53 +2,23 @@
 
 This takes the site from your computer to acpet.ashoka.edu.in, **keeping everything as it is now**: every page (including Climate Corps), every picture and file, the menu, and the admin accounts (`admin`, `support`) with their current passwords.
 
-The full reference is the Deployment guide (`docs/ACPET-Deployment-Guide.docx`). This page is the short path for the first launch. The steps below are for AWS; for Google Cloud only step 2 differs (see the guide, section 1).
+The full reference is the Deployment guide (`docs/ACPET-Deployment-Guide.docx`). This page is the short path for the first launch. The steps below are for AWS; for Google Cloud only step 1 differs (see the guide, section 1).
 
 **Allow about 2 hours**, plus waiting time for the university's IT team (DNS).
 
 ---
 
-## How the pieces travel
+## Everything comes from GitHub
 
-| What | How it gets to the server |
-|---|---|
-| The code (admin, site, Climate Corps scripts) | GitHub: `git clone` on the server |
-| Pages, menu, forms, **user accounts and passwords** | The database file `data/cms.sqlite`, copied by hand (step 1) |
-| Pictures, PDFs, videos, theme | `public/wp-content` and `public/_opt`, copied by hand (step 1) |
-| Secret settings | A `.env` file you create on the server (step 5) |
+The repository holds the code **and** the site's content: every page (including Climate Corps and Events), the menu, the pictures, documents, videos and theme, and the admin accounts. On the first start the site puts the content in place by itself (`seed/`, see `src/seed.js`). Nothing has to be copied by hand.
 
-The database and pictures are **never** put on GitHub. That is on purpose: anyone with access to the repository, now or later, would get copies of the accounts. The database also holds the password hashes, and the pictures are 1.1 GB, far over GitHub's limits.
+* The starter database is only used when the server has no database yet. Later code updates never overwrite what staff edit in the admin.
+* Content edited on the local copy after the last push is not included. To include it, run `npm run seed:update`, then commit and push, **before** the first start on the server.
+* The repository contains the admin accounts, so keep it **private** and give access only to people who deploy the site.
 
 ---
 
-## Step 0: put the latest code on `main` (5 minutes)
-
-The newest work is on the `go-live` branch.
-
-1. On GitHub, open the repository, go to **Pull requests → New pull request**, and choose `base: main` ← `compare: go-live`.
-2. Check that the tests passed (a green tick), then press **Merge**.
-
----
-
-## Step 1: pack the content on your computer (10 minutes)
-
-Do this **after your last edits in the local admin**. Anything changed locally after this point will not be on the live site.
-
-In PowerShell, in `D:\ACPET\acpet_site\acpet_website`:
-
-```powershell
-npm run backup
-$db = Get-ChildItem data\backups\cms-*.sqlite | Sort-Object LastWriteTime | Select-Object -Last 1
-Copy-Item $db.FullName data\cms-golive.sqlite
-tar -czf acpet-golive.tar.gz data/cms-golive.sqlite data/opt-manifest.json public/wp-content public/_opt
-```
-
-* `npm run backup` makes a safe copy of the database while the local site keeps running. Don't copy `cms.sqlite` itself while the server runs, as the copy can come out broken.
-* The result, `acpet-golive.tar.gz`, is about 1.1 GB. Keep it private: it contains the admin accounts.
-
----
-
-## Step 2: create the server (20 minutes)
+## Step 1: create the server (20 minutes)
 
 In AWS, go to **EC2 → Launch instance**:
 
@@ -66,7 +36,7 @@ After the launch:
 
 ---
 
-## Step 3: get the code onto the server (10 minutes)
+## Step 2: get the code onto the server (10 minutes)
 
 The repository is private, so the server needs read access first. From your computer:
 
@@ -97,51 +67,27 @@ exit
 
 ---
 
-## Step 4: copy the content to the server (15–30 minutes, depending on your upload speed)
+## Step 3: check the settings (2 minutes)
 
-From your computer, in the project folder:
-
-```powershell
-scp -i acpet.pem acpet-golive.tar.gz ubuntu@SERVER_IP:/srv/acpet/
-```
-
-Then sign in again (`ssh -i acpet.pem ubuntu@SERVER_IP`) and run:
+`setup-server.sh` already created `.env` with working values. The only thing to look at:
 
 ```bash
 cd /srv/acpet
-tar -xzf acpet-golive.tar.gz
-mv data/cms-golive.sqlite data/cms.sqlite
-sudo chown -R 1000:1000 data public/wp-content public/_opt
-rm acpet-golive.tar.gz
-```
-
-The `chown` line is needed. Without it, uploading pictures in the admin fails on the live site.
-
----
-
-## Step 5: fill in the settings (5 minutes)
-
-```bash
-cd /srv/acpet
-openssl rand -hex 32     # copy the output: this is SESSION_SECRET
 nano .env
 ```
 
 | Setting | Value |
 |---|---|
-| `NODE_ENV` | `production` (already there) |
-| `SESSION_SECRET` | the random value from above. **Never change it later**, and also save it in a password manager |
-| `SITE_DOMAIN` | for testing first: a temporary name such as `new.acpet.ashoka.edu.in` (see step 7). On launch day: `acpet.ashoka.edu.in` |
-| `SETUP_TOKEN` | leave empty: the accounts already exist in the copied database |
+| `SITE_DOMAIN` | for testing first: a temporary name such as `new.acpet.ashoka.edu.in` (see step 5). On launch day: `acpet.ashoka.edu.in` (the default) |
 
-Save with **Ctrl+O, Enter**, then exit with **Ctrl+X**. Leave everything else empty for now.
+Save with **Ctrl+O, Enter**, then exit with **Ctrl+X**. `SESSION_SECRET` can stay empty: on the first start the site makes its own key and keeps it in `data/.session-secret`. Keep a copy of that file with your backups.
 
 ---
 
-## Step 6: start the site (5 minutes)
+## Step 4: start the site (5 minutes)
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build         # the first start also unpacks the content (a minute or two)
 docker compose ps                      # wait until "app" says (healthy), about 30 seconds
 docker compose exec app npm run check-media
 ```
@@ -150,7 +96,7 @@ docker compose exec app npm run check-media
 
 ---
 
-## Step 7: test before switching over (30 minutes)
+## Step 5: test before switching over (30 minutes)
 
 acpet.ashoka.edu.in still shows the old WordPress site, and it should stay that way until the new one is checked.
 
@@ -168,7 +114,7 @@ acpet.ashoka.edu.in still shows the old WordPress site, and it should stay that 
 
 ---
 
-## Step 8: launch: switch the real address (15 minutes plus IT)
+## Step 6: launch: switch the real address (15 minutes plus IT)
 
 1. On the server, change the address and restart:
 
@@ -188,17 +134,17 @@ acpet.ashoka.edu.in still shows the old WordPress site, and it should stay that 
 
    If IT insists on the orange cloud, tell the developer first: Caddy needs a setting for it.
 
-3. Open `https://acpet.ashoka.edu.in` and repeat the checks from step 7. Watch the certificate being created with `docker compose logs -f caddy` (Ctrl+C to stop watching).
+3. Open `https://acpet.ashoka.edu.in` and repeat the checks from step 5. Watch the certificate being created with `docker compose logs -f caddy` (Ctrl+C to stop watching).
 
 4. Keep the old WordPress server running for **two weeks**, untouched, in case anything needs to be copied over. Then switch it off.
 
 ---
 
-## Step 9: right after launch (30 minutes)
+## Step 7: right after launch (30 minutes)
 
 * [ ] **Change the `support` password.** It was shared in a chat. Go to admin → Users.
 * [ ] Turn on **two-step sign-in** for `admin`, in admin → Users.
-* [ ] Save a copy of `.env` (especially `SESSION_SECRET`) in a password manager.
+* [ ] Save a copy of `.env` and `data/.session-secret` in a password manager.
 * [ ] Run a first backup: `docker compose exec app npm run backup`.
 * [ ] Form emails: admin → **Forms → Email settings**, then **Send test email**. See the Staff guide, part 14.
 * [ ] Recommended: pictures from the CDN (Deployment guide, section 7). The site works without it, but it loads faster with it.
@@ -224,5 +170,5 @@ bash deploy/update.sh <commit>   # go back to an older version if something brea
 | The certificate is not created | The DNS does not point at the server yet, or ports 80/443 are closed in the security group. Check with `nslookup` |
 | Pictures are missing | Run `docker compose exec app npm run check-media` and copy the files it lists |
 | Picture uploads fail in the admin | Run `sudo chown -R 1000:1000 data public/wp-content public/_opt` |
-| Login works but every page reloads to login | `SESSION_SECRET` is empty or changed, or Cloudflare's orange cloud is on (see step 8) |
-| "Too many attempts" for everyone at once | Cloudflare's orange cloud is on: switch the record to DNS only (step 8) |
+| Login works but every page reloads to login | `SESSION_SECRET` is empty or changed, or Cloudflare's orange cloud is on (see step 6) |
+| "Too many attempts" for everyone at once | Cloudflare's orange cloud is on: switch the record to DNS only (step 6) |
