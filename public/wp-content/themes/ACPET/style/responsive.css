@@ -1,0 +1,183 @@
+/* ACPET — cross-resolution layer
+ *
+ * Loaded after child-theme.css, so it wins wherever the two disagree. The page keeps its
+ * full width at every resolution; what this file fixes is the pieces that were pinned to
+ * one screen size and fell apart away from it.
+ *
+ * Sections
+ *   1  Home hero                 5  Media that must not overflow
+ *   2  Background-image bands    6  Text that must not overflow
+ *   3  Type scale                7  Tables on small screens
+ *   4  Grid columns              8  Short and landscape viewports
+ */
+
+/* ------------------------------------------------------------------ 1. Home hero */
+
+/* The slide images are 1439x554 and were marked w-100 + img-fluid, i.e. full width with
+ * the height left to follow. Past about 1600px the hero therefore grew taller than the
+ * screen: on a 3436px monitor it came out 1322px tall and nothing else was visible above
+ * the fold. Below 992px the theme already pins a height and crops, so this does the same
+ * from 992px up — a height that tracks the window but stops before it eats the page.
+ *
+ * At 1440px this works out at ~547px, within a few pixels of what the page does today,
+ * so the design width is left as it was. */
+@media (min-width: 992px) {
+  .bannerContainer .carousel-inner .carouselHeightIpad {
+    height: clamp(460px, min(38vw, 72vh), 780px);
+  }
+  .bannerContainer .carousel-inner .carouselHeightIpad .sliderImage {
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+  }
+}
+
+/* The headline had a size set only between 992px and 1536px. Above that it fell back to
+ * the plain h2 size and read as a caption lost in a very large picture. */
+@media (min-width: 1537px) {
+  .bannerContainer .carouselSlideCaptionContainer h2 {
+    font-size: clamp(2rem, 1.7vw, 3.4rem);
+  }
+}
+
+/* ------------------------------------------------- 2. Background-image bands */
+
+/* These four bands were set to background-size:100% (or 100% 100%), which ties the picture
+ * to the width of the window and lets its height land where it may — letterboxed against
+ * the background colour on a wide screen, stretched out of shape on a short one. The theme
+ * had already patched one of them to cover for a single narrow band of widths, which is
+ * the right fix; this applies it at every width, to all four. */
+.programTemplateBannerContainer,
+.whatsNextContainer,
+.studentSectionContainer,
+.footerSectionContainer {
+  background-size: cover !important;
+  background-position: center !important;
+}
+
+/* A flat 400px banner is short on a wide screen and deep on a narrow one. */
+.programTemplateBannerContainer { min-height: clamp(260px, 30vw, 440px); }
+
+/* ---------------------------------------------------------------- 3. Type scale */
+
+/* The theme stepped the root size 14 -> 15 -> 16px at 991px and 1566px. Text jumped as the
+ * window was resized and sat at the wrong size in between. Same endpoints (14px at 576px
+ * and below, 16px at 1566px and above), no steps, and it keeps growing on big screens
+ * instead of stopping dead at 16px. */
+html,
+body {
+  font-size: clamp(14px, 12.84px + 0.202vw, 18px);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* The headings are fixed rem values with fixed rem line-heights, which run tall and tight
+ * on a phone. These keep the same proportions at a size that fits the screen. */
+@media (max-width: 575.98px) {
+  h1 { font-size: 2.1rem; line-height: 1.22; margin-bottom: 1.5rem; }
+  h2 { font-size: 1.7rem; line-height: 1.28; margin-bottom: 1.5rem; }
+  h4 { font-size: 1.3rem; line-height: 1.35; }
+  h5 { font-size: 1.2rem; line-height: 1.4; }
+}
+@media (max-width: 360px) {
+  h1 { font-size: 1.75rem; }
+  h2 { font-size: 1.45rem; }
+}
+
+/* Body copy is set in fixed px, so it alone never grew with the screen. */
+@media (min-width: 1600px) {
+  p { font-size: clamp(16px, 0.95vw, 20px); line-height: 1.6; }
+}
+
+/* On a phone the container is 94vw, which leaves under 10px either side at 320px. */
+@media (max-width: 575.98px) {
+  .container { max-width: 100%; padding-left: 16px; padding-right: 16px; }
+  /* A g-5 row pulls itself 1.5rem wider than its container on each side, which is more than
+   * the gutter above and put the page into sideways scroll. 3rem of air between columns is
+   * not something a phone has room for anyway. */
+  .row.g-5, .row.gx-5 { --bs-gutter-x: 1.5rem; }
+  .row.g-4, .row.gx-4 { --bs-gutter-x: 1.25rem; }
+}
+
+/* ----------------------------------------------------------- 3b. Header menu */
+
+/* The seven top-level items are a full bar from 1200px up, and they only just fitted a
+ * 1366px laptop — the head carries a hand-written patch that squeezes them between 1200px
+ * and 1300px and nothing above it, so 1366px and 1440px ran off the right edge the moment
+ * a label grew. This scales the bar to the room actually available across that whole range.
+ * (Between 1200px and 1300px the head's own patch is later in the cascade and still wins;
+ * it squeezes harder than this, so the bar fits either way.) */
+@media (min-width: 1200px) and (max-width: 1599.98px) {
+  .headerNavContainer .megaMenuNavLink {
+    font-size: clamp(0.74rem, 0.3rem + 0.46vw, 0.95rem);
+    margin-right: 0.3rem;
+  }
+  .headerNavContainer .megaMenuNavLink.dropdown-toggle::after { margin-left: 0.15rem; }
+  .navbarCollapseMobile .acpet-topNavLinks { font-size: 0.78rem; }
+}
+
+/* ------------------------------------------------------------- 4. Grid columns */
+
+/* A flex child will not shrink below the width of its content unless it is told it may,
+ * which is how one long word or URL pushes a whole row sideways. */
+.row > [class*="col"],
+.row > .col { min-width: 0; }
+
+/* Stops a stray wide element dragging a sideways scrollbar onto every page. `clip` rather
+ * than `hidden`, because `hidden` would break the sticky section nav on programme pages. */
+body { overflow-x: clip; }
+
+/* --------------------------------------------- 5. Media that must not overflow */
+
+img,
+svg,
+video,
+canvas,
+iframe,
+embed,
+object { max-width: 100%; }
+
+/* Only images left to their own devices: anything the theme gives an explicit height keeps
+ * it, because a class selector outranks this one. */
+img { height: auto; }
+
+/* ---------------------------------------------- 6. Text that must not overflow */
+
+p, li, dd, dt, td, th, figcaption, blockquote,
+h1, h2, h3, h4, h5, h6, a { overflow-wrap: break-word; }
+
+/* -------------------------------------------------- 7. Tables on small screens */
+
+table { max-width: 100%; }
+
+/* A table cannot reflow, so on a phone it is made to scroll sideways on its own rather than
+ * drag the page with it. Tables already inside Bootstrap's scroller are left alone. */
+@media (max-width: 767.98px) {
+  :not(.table-responsive) > table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* ------------------------------------- 8. Short and landscape viewports */
+
+/* The mega menu is as tall as its contents, so on a laptop in a short window — or a phone
+ * held sideways — the bottom of it fell off the screen with no way to reach it. (The theme
+ * carries a commented-out note intending exactly this.) */
+@media (min-width: 1200px) and (max-height: 760px) {
+  .headerNavContainer .mega-content {
+    max-height: calc(100vh - 150px);
+    overflow-y: auto;
+  }
+}
+
+/* A banner that fills a sideways phone leaves nothing of the page in view. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .programTemplateBannerContainer { min-height: 220px; }
+  .bannerContainer .carousel-inner .carouselHeightIpad { height: 300px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
