@@ -3,7 +3,7 @@
 // (see src/seed.js for how it is used):
 //   npm run seed:update
 // The database copy keeps pages, menu, forms, media list, drafts, history and staff accounts. Left out:
-// sign-in sessions, the sign-in log, visitor form messages and the development key.
+// sign-in sessions, the sign-in log, visitor form messages, access keys and the development key.
 // Files over 95 MB (GitHub refuses files over 100 MB) are stored in seed/large in 90 MB pieces;
 // add their paths to .gitignore so the originals are not committed as well.
 import fs from 'node:fs';
@@ -24,7 +24,7 @@ fs.rmSync(dbOut, { force: true });
 db.exec(`VACUUM INTO '${dbOut.replaceAll("'", "''")}'`);
 const c = new DatabaseSync(dbOut);
 c.exec(`
-  DELETE FROM sessions; DELETE FROM login_log; DELETE FROM form_submissions;
+  DELETE FROM sessions; DELETE FROM login_log; DELETE FROM form_submissions; DELETE FROM access_keys;
   DELETE FROM settings WHERE key = 'session_secret';
 `);
 c.exec('VACUUM');

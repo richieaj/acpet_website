@@ -113,6 +113,21 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS form_submissions_form ON form_submissions(form_id, id);
   CREATE INDEX IF NOT EXISTS form_submissions_ip ON form_submissions(ip, created_at);
+
+  -- Access keys let a script (or Claude) use the admin API without a password (src/keys.js).
+  -- Only a SHA-256 of the key is kept; hint is its last 4 characters, to tell keys apart.
+  CREATE TABLE IF NOT EXISTS access_keys (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL,
+    hash         TEXT NOT NULL UNIQUE,
+    hint         TEXT NOT NULL,
+    can_publish  INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    expires_at   TEXT NOT NULL,
+    last_used_at TEXT,
+    last_used_ip TEXT
+  );
 `);
 // Two-factor secret, encrypted with SESSION_SECRET (see security.js seal); NULL when 2FA is off.
 if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'totp_secret')) {

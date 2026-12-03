@@ -27,6 +27,7 @@ import {
   updateForm, validateSubmission,
 } from './forms.js';
 import { deliverSubmission, getMailSettings, mailReady, sendMail, setMailSettings } from './mail.js';
+import { bearerKey, createKey, deleteKey, keyRateLimited, keyRefusal, listKeys, userForKey } from './keys.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB || 500);
@@ -175,6 +176,16 @@ function currentUser(req) {
 // A weak password still signs in, but only to change it: everything else is refused until then.
 const WEAK_ALLOWED = new Set(['/me', '/me/password', '/logout']);
 function requireAuth(req, res, next) {
+  // An access key (src/keys.js) replaces the sign-in for this one request; it never touches the session.
+  if (bearerKey(req)) {
+    const user = userForKey(bearerKey(req), req.ip);
+    if (!user) return res.status(401).json({ error: 'Access key is wrong, cancelled or expired' });
+    if (keyRateLimited(user.key.id)) return res.status(429).json({ error: 'Too many requests with this key. Wait a minute.' });
+    const refused = keyRefusal(req.method, req.path, user.key.canPublish);
+    if (refused) return res.status(403).json({ error: refused });
+    req.user = user;
+    return next();
+  }
   const user = currentUser(req);
   if (!user) return res.status(401).json({ error: 'Not logged in' });
   if (user.mustChangePassword && !WEAK_ALLOWED.has(req.path)) return res.status(403).json({ error: 'Please change your password first.' });
@@ -183,8 +194,9 @@ function requireAuth(req, res, next) {
 }
 
 // State-changing requests must be JSON or multipart sent by our own UI (SameSite=strict cookie covers the rest).
+// A request with an access key carries no cookie, so another site cannot forge it and the header is not needed.
 api.use((req, res, next) => {
-  if (['POST', 'PUT', 'DELETE'].includes(req.method) && req.get('X-Requested-With') !== 'cms') {
+  if (['POST', 'PUT', 'DELETE'].includes(req.method) && req.get('X-Requested-With') !== 'cms' && !bearerKey(req)) {
     return res.status(403).json({ error: 'Missing X-Requested-With header' });
   }
   if (req.method !== 'GET') res.on('finish', clearPageCache);
@@ -193,7 +205,9 @@ api.use((req, res, next) => {
 
 api.get('/me', (req, res) => {
   const needsSetup = countUsers() === 0;
-  res.json({ user: currentUser(req), needsSetup, setupKey: needsSetup && needsSetupKey(), imported: !!getSetting('imported_at') });
+  // With an access key this answers "does my key work, and what may it do?".
+  const user = bearerKey(req) ? userForKey(bearerKey(req), req.ip) : currentUser(req);
+  res.json({ user, needsSetup, setupKey: needsSetup && needsSetupKey(), imported: !!getSetting('imported_at') });
 });
 
 api.post('/setup', smallJson, wrap(async (req, res) => {
@@ -803,6 +817,23 @@ api.post('/me/2fa/disable', wrap(async (req, res) => {
   db.prepare('UPDATE users SET totp_secret = NULL, totp_last_step = NULL WHERE id = ?').run(user.id);
   res.json({ ok: true });
 }));
+
+// --- access keys (src/keys.js); only a person signed in can see, make or cancel them ---
+
+api.get('/keys', (_req, res) => res.json(listKeys()));
+
+api.post('/keys', (req, res) => {
+  const { name, days, canPublish } = req.body || {};
+  try {
+    const { key, row } = createKey(req.user.id, { name, days: Number(days) || 90, canPublish: !!canPublish });
+    res.json({ ...row, key });
+  } catch (err) { res.status(400).json({ error: err.message }); }
+});
+
+api.delete('/keys/:id', (req, res) => {
+  if (!deleteKey(Number(req.params.id))) return res.status(404).json({ error: 'Key not found' });
+  res.json({ ok: true });
+});
 
 api.get('/login-log', (_req, res) => res.json(db.prepare('SELECT username, ip, ok, note, created_at FROM login_log ORDER BY id DESC LIMIT 100').all()));
 

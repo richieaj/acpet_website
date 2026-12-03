@@ -1562,7 +1562,50 @@ async function viewUsers(main) {
           if (await attempt(() => api('/me/password', { method: 'PUT', body: { current: cur.value, password: next.value } }))) { toast('Password changed'); cur.value = ''; next.value = ''; }
         } }, 'Change password')),
       twoFactorCard()),
+    await accessKeysCard(),
     await signInLog());
+}
+
+// Access keys (src/keys.js): let Claude or a script edit through the API without a password.
+async function accessKeysCard() {
+  const card = h('div', { class: 'card', style: { marginTop: '16px' } });
+  const keys = await api('/keys').catch(() => []);
+  const name = h('input', { placeholder: 'Name, e.g. Claude on my laptop', maxlength: 60, style: { flex: '2 1 220px', width: 'auto' } });
+  const level = h('select', { style: { flex: '1 1 200px', width: 'auto' } }, h('option', { value: '' }, 'Drafts only: a person publishes'), h('option', { value: '1' }, 'Can also publish'));
+  const days = h('select', { style: { flex: '1 1 140px', width: 'auto' } }, [30, 90, 365].map((d) => h('option', { value: d, selected: d === 90 }, `Lasts ${d} days`)));
+  const create = async () => {
+    const k = await attempt(() => api('/keys', { method: 'POST', body: { name: name.value, days: days.value, canPublish: !!level.value } }));
+    if (!k) return;
+    const code = h('code', { class: 'setup-key' }, k.key);
+    const copy = () => {
+      // The clipboard API needs https; on plain http fall back to selecting the key and the old copy command.
+      if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(k.key).then(() => toast('Key copied'));
+      getSelection().selectAllChildren(code);
+      toast(document.execCommand('copy') ? 'Key copied' : 'Press Ctrl+C to copy the selected key');
+    };
+    card.replaceChildren(h('div', { class: 'stack', style: { padding: '14px' } }, h('h2', null, `Key "${k.name}" made`),
+      h('p', null, h('strong', null, 'Copy it now. '), 'It is shown only this once; if it is lost, cancel it and make a new one.'),
+      code,
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: copy }, 'Copy key'), h('button', { onclick: () => route() }, 'Done')),
+      h('p', { class: 'muted small' }, 'Give Claude the key together with the site address. Keep it out of emails and shared documents: anyone with it can edit the site until it expires or is cancelled.')));
+  };
+  card.append(
+    h('div', { style: { padding: '14px 14px 0' } }, h('h2', null, 'Access keys'),
+      h('p', { class: 'muted small' }, 'For Claude or a script to edit the site without your password. A key acts as the user who made it, but can never manage users, keys, passwords or mail settings, read form messages, or delete anything. "Drafts only" keys cannot make anything live.')),
+    h('table', null,
+      h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', null, 'Can'), h('th', null, 'Made by'), h('th', null, 'Expires'), h('th', null, 'Last used'), h('th', null, ''))),
+      h('tbody', null, keys.length ? keys.map((k) => h('tr', null,
+        h('td', null, k.name, h('span', { class: 'muted small' }, ` …${k.hint}`)),
+        h('td', null, k.can_publish ? h('span', { class: 'badge warn' }, 'Publish') : h('span', { class: 'badge' }, 'Drafts only')),
+        h('td', { class: 'small' }, k.username),
+        h('td', { class: 'small' }, k.expired ? h('span', { class: 'badge draft' }, 'Expired') : fmtDate(k.expires_at)),
+        h('td', { class: 'small muted' }, k.last_used_at ? `${fmtDate(k.last_used_at)}${k.last_used_ip ? ` · ${k.last_used_ip}` : ''}` : 'Never'),
+        h('td', null, h('div', { class: 'actions' }, h('button', { class: 'sm danger', onclick: async () => {
+          if (!(await confirmDialog(`Cancel the key "${k.name}"? Anything using it stops working at once.`, 'Cancel key', true))) return;
+          if (await attempt(() => api(`/keys/${k.id}`, { method: 'DELETE' }))) { toast('Key cancelled'); route(); }
+        } }, 'Cancel key'))))) : h('tr', null, h('td', { colspan: 6, class: 'muted' }, 'No keys yet.')))),
+    h('div', { class: 'row wrap', style: { alignItems: 'center', padding: '14px' } }, name, level, days, h('button', { class: 'primary', onclick: create }, 'Make key')));
+  return card;
 }
 
 function twoFactorCard() {
