@@ -45,7 +45,7 @@ app.use((req, res, next) => {
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   });
-  if (SECURE) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  if (SECURE === true || (SECURE === 'auto' && req.secure)) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 });
 

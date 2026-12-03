@@ -67,20 +67,11 @@ exit
 
 ---
 
-## Step 3: check the settings (2 minutes)
+## Step 3: settings (nothing to change)
 
-`setup-server.sh` already created `.env` with working values. The only thing to look at:
+`setup-server.sh` already created `.env` with working values. Leave `SITE_DOMAIN` empty: the site is then served over plain **http on port 80 at the server's IP**, and HTTPS for the domain is set up by IT in front of it (for example Cloudflare or a load balancer).
 
-```bash
-cd /srv/acpet
-nano .env
-```
-
-| Setting | Value |
-|---|---|
-| `SITE_DOMAIN` | for testing first: a temporary name such as `new.acpet.ashoka.edu.in` (see step 5). On launch day: `acpet.ashoka.edu.in` (the default) |
-
-Save with **Ctrl+O, Enter**, then exit with **Ctrl+X**. `SESSION_SECRET` can stay empty: on the first start the site makes its own key and keeps it in `data/.session-secret`. Keep a copy of that file with your backups.
+`SESSION_SECRET` can stay empty: on the first start the site makes its own key and keeps it in `data/.session-secret`. Keep a copy of that file with your backups.
 
 ---
 
@@ -96,14 +87,10 @@ docker compose exec app npm run check-media
 
 ---
 
-## Step 5: test before switching over (30 minutes)
+## Step 5: test on the IP (30 minutes)
 
-acpet.ashoka.edu.in still shows the old WordPress site, and it should stay that way until the new one is checked.
-
-1. Ask IT for a temporary DNS record: **`new.acpet.ashoka.edu.in` → A → `SERVER_IP`**.
-   * The domain is behind Cloudflare. Ask for this record to be **"DNS only" (grey cloud)** while testing.
-2. Once it resolves (`nslookup new.acpet.ashoka.edu.in` shows `SERVER_IP`), open `https://new.acpet.ashoka.edu.in`. The HTTPS certificate is created automatically on the first visit, which can take a minute.
-3. Check:
+1. Open `http://SERVER_IP` for the site and `http://SERVER_IP/admin` for the admin. Signing in works over plain http.
+2. Check:
    * [ ] The home page, the menu, and every dropdown.
    * [ ] Climate Corps and its three sub-pages, including the section bar between them.
    * [ ] A page with a PDF and a page with a video.
@@ -114,29 +101,17 @@ acpet.ashoka.edu.in still shows the old WordPress site, and it should stay that 
 
 ---
 
-## Step 6: launch: switch the real address (15 minutes plus IT)
+## Step 6: hand over to IT
 
-1. On the server, change the address and restart:
+Send IT the server's IP. They point **`acpet.ashoka.edu.in` → A → `SERVER_IP`** and provide HTTPS in front (Cloudflare or a load balancer). Nothing changes on the server; the site answers on the domain as soon as the DNS points to it.
 
-   ```bash
-   cd /srv/acpet
-   nano .env                        # SITE_DOMAIN=acpet.ashoka.edu.in
-   docker compose up -d
-   ```
+Two notes for IT:
+* If Cloudflare's proxy (orange cloud) is used, set SSL/TLS to **Flexible** or **Full**: the server itself speaks http on port 80.
+* If they would rather have the server do HTTPS itself (no Cloudflare proxy): set `SITE_DOMAIN=acpet.ashoka.edu.in` in `.env` and run `docker compose up -d`. Caddy then gets and renews a certificate by itself; ports 80 and 443 must be open.
 
-2. Ask IT to change **`acpet.ashoka.edu.in` → A → `SERVER_IP`** (replacing the WordPress server).
+Once the domain works, repeat the checks from step 5 on it.
 
-   The domain is on Cloudflare. Ask for the record to be **"DNS only" (grey cloud)**. The server already does HTTPS itself (Caddy), and the setup assumes nothing else sits in front.
-
-   With the orange cloud (Cloudflare proxy), two things go wrong:
-   * Unless Cloudflare SSL/TLS is set to **Full (strict)**, the site loops between http and https.
-   * The login protection sees every visitor as Cloudflare. A few wrong passwords from anyone could then lock everyone out of the admin for a while.
-
-   If IT insists on the orange cloud, tell the developer first: Caddy needs a setting for it.
-
-3. Open `https://acpet.ashoka.edu.in` and repeat the checks from step 5. Watch the certificate being created with `docker compose logs -f caddy` (Ctrl+C to stop watching).
-
-4. Keep the old WordPress server running for **two weeks**, untouched, in case anything needs to be copied over. Then switch it off.
+Keep the old WordPress server running for **two weeks**, untouched, in case anything needs to be copied over. Then switch it off.
 
 ---
 
@@ -167,8 +142,8 @@ bash deploy/update.sh <commit>   # go back to an older version if something brea
 | Problem | What to do |
 |---|---|
 | The site shows "502" or does not load | Run `docker compose ps` and `docker compose logs --tail 50 app` |
-| The certificate is not created | The DNS does not point at the server yet, or ports 80/443 are closed in the security group. Check with `nslookup` |
+| The certificate is not created (only with `SITE_DOMAIN` set) | The DNS does not point at the server yet, or ports 80/443 are closed in the security group. Check with `nslookup` |
 | Pictures are missing | Run `docker compose exec app npm run check-media` and copy the files it lists |
 | Picture uploads fail in the admin | Run `sudo chown -R 1000:1000 data public/wp-content public/_opt` |
-| Login works but every page reloads to login | `SESSION_SECRET` is empty or changed, or Cloudflare's orange cloud is on (see step 6) |
-| "Too many attempts" for everyone at once | Cloudflare's orange cloud is on: switch the record to DNS only (step 6) |
+| Login works but every page reloads to login | `data/.session-secret` was deleted or `SESSION_SECRET` changed |
+| "Too many attempts" for everyone at once | Cloudflare's proxy hides visitors' addresses: ask IT to switch the record to DNS only and use `SITE_DOMAIN` (step 6) |

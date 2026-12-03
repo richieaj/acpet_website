@@ -1,5 +1,6 @@
-# HTTPS for the site; Caddy requests and renews the certificate automatically once SITE_DOMAIN's
-# DNS points at this server and ports 80 and 443 are open.
+# Passes visitors to the site. SITE_DOMAIN unset (":80"): plain http on port 80 for any address, no certificate.
+# SITE_DOMAIN=a domain: Caddy gets and renews its HTTPS certificate itself, once the domain's DNS points here
+# and ports 80 and 443 are open.
 {$SITE_DOMAIN} {
 	reverse_proxy app:3000
 }

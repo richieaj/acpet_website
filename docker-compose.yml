@@ -1,13 +1,18 @@
 # The website behind Caddy, which gets and renews the HTTPS certificate by itself.
 # Works on any Linux server with Docker: AWS EC2, Google Compute Engine, or any other VM.
 #   docker compose up -d --build
-# Settings come from .env in this folder (see .env.example); SITE_DOMAIN must point at this server.
+# Settings come from .env in this folder (see .env.example), if there is one.
+# Without SITE_DOMAIN the site is served over plain http on port 80 at any address (e.g. http://SERVER_IP), and
+# HTTPS is left to whatever sits in front (the IT team's Cloudflare or load balancer). Set SITE_DOMAIN to a domain
+# that points here only if this server should get its own HTTPS certificate.
 # Content stays in ./data and ./public/{wp-content,_opt} on the server's disk across updates.
 services:
   app:
     build: .
     restart: unless-stopped
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
       NODE_ENV: production
       TRUST_PROXY: "1"          # Caddy is the only thing in front
@@ -26,7 +31,7 @@ services:
     depends_on:
       - app
     environment:
-      SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN in .env, e.g. acpet.ashoka.edu.in}
+      SITE_DOMAIN: ${SITE_DOMAIN:-:80}
     ports:
       - "80:80"
       - "443:443"
