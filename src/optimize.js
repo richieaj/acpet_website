@@ -153,6 +153,14 @@ export async function optimizeCss(urlPath, { save = true } = {}) {
   return m.css[urlPath];
 }
 
+/** Fresh copies of the stylesheets already in use whose file changed since (e.g. a theme fix that came with
+ * `git pull`). Run when the server starts; unchanged files are skipped, so it costs nothing. Returns those refreshed. */
+export async function refreshStylesheets() {
+  const before = Object.fromEntries(Object.entries(getManifest().css).map(([u, c]) => [u, c.key]));
+  for (const url of Object.keys(before)) await optimizeCss(url);
+  return Object.keys(before).filter((u) => getManifest().css[u]?.key !== before[u]);
+}
+
 /** Optimize every image under wp-content plus every same-site stylesheet referenced in the given HTML. */
 export async function optimizeAll(htmlStrings = [], log = console.log) {
   getManifest();

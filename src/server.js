@@ -19,7 +19,7 @@ import { optimizeHtml } from './perf.js';
 import { menuError, readMenu, writeMenu } from './menu.js';
 import { siteMap } from './sitemap.js';
 import { PAGE_TEMPLATES, templateFor } from './templates.js';
-import { getManifest, onManifestChange, optimizeImage } from './optimize.js';
+import { getManifest, onManifestChange, optimizeImage, refreshStylesheets } from './optimize.js';
 import { checkPassword, newTotpSecret, otpauthUrl, seal, totpStep, unseal, verifyTotp } from './security.js';
 import { removeFile, syncFile } from './cdn.js';
 import {
@@ -992,6 +992,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   app.listen(PORT, () => {
     console.log(`Site:  http://localhost:${PORT}/`);
     console.log(`Admin: http://localhost:${PORT}/admin`);
+    // A theme stylesheet changed by an update is served from a fresh fast copy, without running `npm run optimize`.
+    refreshStylesheets()
+      .then((done) => done.length && console.log(`Stylesheets refreshed: ${done.join(', ')}`))
+      .catch((err) => console.warn(`Stylesheets not refreshed: ${err.message}`));
     if (!getSetting('imported_at')) console.log('No content imported yet: run `npm run import` first.');
     if (countUsers() === 0 && !needsSetupKey()) {
       console.warn('Warning: no admin exists yet and no SETUP_TOKEN is set, so anyone who opens /admin first can create one. Set NODE_ENV=production and SETUP_TOKEN in .env on a public server.');

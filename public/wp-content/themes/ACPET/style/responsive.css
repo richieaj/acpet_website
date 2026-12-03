@@ -101,18 +101,25 @@ body {
 
 /* ----------------------------------------------------------- 3b. Header menu */
 
-/* The seven top-level items are a full bar from 1200px up, and they only just fitted a
- * 1366px laptop — the head carries a hand-written patch that squeezes them between 1200px
- * and 1300px and nothing above it, so 1366px and 1440px ran off the right edge the moment
- * a label grew. This scales the bar to the room actually available across that whole range.
- * (Between 1200px and 1300px the head's own patch is later in the cascade and still wins;
- * it squeezes harder than this, so the bar fits either way.) */
-@media (min-width: 1200px) and (max-width: 1599.98px) {
-  .headerNavContainer .megaMenuNavLink {
-    font-size: clamp(0.74rem, 0.3rem + 0.46vw, 0.95rem);
-    margin-right: 0.3rem;
+/* The top-level items are a full bar from 1200px up. One rule for every width from there,
+ * so the bar looks the same on a laptop and on a 5K screen: the text grows smoothly with
+ * the screen (no jump at 1300px or 1600px, as the theme's and the head's patches had), and
+ * the arrow sits right after its label on the same line. The theme floats the arrow to the
+ * right edge with a top margin, which dropped it under the label whenever the item was
+ * full (around 1600px). The `.headerContainer` prefix outranks the head's 1200–1300px patch. */
+@media (min-width: 1200px) {
+  .headerContainer .headerNavContainer .megaMenuNavLink {
+    font-size: clamp(0.68rem, 0.15rem + 0.66vw, 1rem);
+    margin-right: clamp(0.05rem, -0.62rem + 0.7vw, 0.6rem);
+    white-space: nowrap;
   }
-  .headerNavContainer .megaMenuNavLink.dropdown-toggle::after { margin-left: 0.15rem; }
+  .headerContainer .headerNavContainer .megaMenuNavLink.dropdown-toggle::after {
+    float: none;
+    margin: 0 0 0 0.3em;
+    vertical-align: 0.2em;
+  }
+}
+@media (min-width: 1200px) and (max-width: 1599.98px) {
   .navbarCollapseMobile .acpet-topNavLinks { font-size: 0.78rem; }
 }
 
