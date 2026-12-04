@@ -108,8 +108,22 @@ body {
  * right edge with a top margin, which dropped it under the label whenever the item was
  * full (around 1600px). The `.headerContainer` prefix outranks the head's 1200–1300px patch. */
 @media (min-width: 1200px) {
+  /* One size for the bar, and the dropdowns follow it: the links inside at the same size, the title a
+   * step larger. The theme kept those fixed (and the title jumped from 19px to 45px at 1367px), so on a
+   * laptop an 11px bar opened a 15px dropdown under an 18px title. */
+  .headerContainer {
+    --menu-size: clamp(0.68rem, 0.15rem + 0.66vw, 1rem);
+  }
+  .headerContainer .headerNavContainer .megaMenuTriggerContainer li a {
+    font-size: var(--menu-size);
+  }
+  .headerContainer .headerNavContainer .megaMenuContent .contentHeader {
+    font-size: calc(var(--menu-size) * 1.6);
+    line-height: 1.15;
+    letter-spacing: normal;
+  }
   .headerContainer .headerNavContainer .megaMenuNavLink {
-    font-size: clamp(0.68rem, 0.15rem + 0.66vw, 1rem);
+    font-size: var(--menu-size);
     margin-right: clamp(0.05rem, -0.62rem + 0.7vw, 0.6rem);
     white-space: nowrap;
   }
